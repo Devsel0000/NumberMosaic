@@ -15,6 +15,11 @@ anchors_preset = 10
 anchor_right = 1.0
 grow_horizontal = 2
 
+[node name="BackButton" type="Button" parent="TopBar"]
+layout_mode = 2
+tooltip_text = "메인 화면으로 돌아갑니다. 진행 상황은 자동 저장됩니다."
+text = "◀ 메인"
+
 [node name="DifficultyLabel" type="Label" parent="TopBar"]
 layout_mode = 2
 text = "난이도: -"

@@ -2,6 +2,7 @@ extends Control
 
 const GAME_OVER_SCENE := "res://scenes/GameOver.tscn"
 const PUZZLE_COMPLETE_SCENE := "res://scenes/PuzzleComplete.tscn"
+const MAIN_SCENE := "res://scenes/Main.tscn"
 
 const CELL_MIN_SIZE := 24
 const CELL_MAX_SIZE := 64
@@ -9,8 +10,10 @@ const GRID_SIDE_PADDING := 32.0
 const GRID_HEIGHT_RATIO := 0.55  # TopBar/ToolBar 등에 내줄 여유를 감안한 세로 사용 비율
 const WRONG_FLASH_SECONDS := 0.4
 
-const COLOR_EMPTY_BG := Color("#f2f0ea")
+const COLOR_EMPTY_BG := Color("#adaba2")   # 회색 - 아직 손대지 않은 기본 상태
 const COLOR_EMPTY_FONT := Color("#202020")
+const COLOR_WHITE_BG := Color("#fcfcf8")   # 하얀색 - "하얀색" 도구로 명시적으로 확정한 상태
+const COLOR_WHITE_FONT := Color("#202020")
 const COLOR_FILLED_BG := Color("#1a1a1a")
 const COLOR_FILLED_FONT := Color("#fafafa")
 const COLOR_MARKED_BG := Color("#f5b301")
@@ -26,11 +29,13 @@ var cell_buttons: Array = []
 var _finished := false
 
 var _style_empty: StyleBoxFlat
+var _style_white: StyleBoxFlat
 var _style_filled: StyleBoxFlat
 var _style_marked: StyleBoxFlat
 var _style_wrong: StyleBoxFlat
 
 @onready var grid_container: GridContainer = $GridContainer
+@onready var back_button: Button = $TopBar/BackButton
 @onready var difficulty_label: Label = $TopBar/DifficultyLabel
 @onready var time_label: Label = $TopBar/TimeLabel
 @onready var mistake_label: Label = $TopBar/MistakeLabel
@@ -40,6 +45,7 @@ var _style_wrong: StyleBoxFlat
 
 func _ready() -> void:
 	_style_empty = _make_cell_style(COLOR_EMPTY_BG)
+	_style_white = _make_cell_style(COLOR_WHITE_BG)
 	_style_filled = _make_cell_style(COLOR_FILLED_BG)
 	_style_marked = _make_cell_style(COLOR_MARKED_BG)
 	_style_wrong = _make_cell_style(COLOR_WRONG_BG)
@@ -48,6 +54,7 @@ func _ready() -> void:
 	GameManager.game_over.connect(_on_game_over)
 	GameManager.mistake_made.connect(_on_mistake_made)
 	get_viewport().size_changed.connect(_on_viewport_resized)
+	back_button.pressed.connect(_on_back_pressed)
 
 	for button in [fill_button, clear_button, mark_button]:
 		button.toggle_mode = true
@@ -127,6 +134,9 @@ func _refresh_cell(x: int, y: int) -> void:
 		GameManager.CellState.MARKED:
 			style = _style_marked
 			font_color = COLOR_MARKED_FONT
+		GameManager.CellState.WHITE:
+			style = _style_white
+			font_color = COLOR_WHITE_FONT
 		_:
 			style = _style_empty
 			font_color = COLOR_EMPTY_FONT
@@ -142,7 +152,7 @@ func _apply_cell_look(button: Button, style: StyleBoxFlat, font_color: Color) ->
 func _on_cell_touched(x: int, y: int) -> void:
 	var state: GameManager.CellState = {
 		ToolMode.FILL: GameManager.CellState.FILLED,
-		ToolMode.CLEAR: GameManager.CellState.EMPTY,
+		ToolMode.CLEAR: GameManager.CellState.WHITE,
 		ToolMode.MARK: GameManager.CellState.MARKED,
 	}[current_tool]
 	GameManager.set_cell_state(x, y, state)
@@ -178,6 +188,10 @@ func _flash_wrong_cell(x: int, y: int) -> void:
 	await get_tree().create_timer(WRONG_FLASH_SECONDS).timeout
 	if is_instance_valid(button) and not _finished:
 		_refresh_cell(x, y)
+
+func _on_back_pressed() -> void:
+	# 진행 상황은 매 턴 자동저장되므로 확인 없이 바로 메인으로 나간다.
+	get_tree().change_scene_to_file(MAIN_SCENE)
 
 func _on_puzzle_completed(_elapsed_seconds: float) -> void:
 	_finished = true

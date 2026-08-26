@@ -1,7 +1,10 @@
 extends Node
 
 enum GameMode { NORMAL, CHALLENGE }
-enum CellState { EMPTY, FILLED, MARKED }
+# EMPTY: 아직 손대지 않은 기본(미결정) 상태. WHITE: "하얀색" 도구로 명시적으로
+# 확정한 상태. 둘 다 정답 판정상 "검지 않음"으로 취급되지만 화면에서는 구분해서
+# 보여준다 (기본 회색 vs 확정 흰색).
+enum CellState { EMPTY, FILLED, MARKED, WHITE }
 
 signal puzzle_completed(elapsed_seconds: float)
 signal game_over(mistake_count: int)

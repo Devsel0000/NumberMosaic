@@ -21,6 +21,11 @@ anchor_bottom = 0.5
 grow_horizontal = 2
 grow_vertical = 2
 
+[node name="ContinueButton" type="Button" parent="VBoxContainer"]
+visible = false
+layout_mode = 2
+text = "이어하기"
+
 [node name="NewGameButton" type="Button" parent="VBoxContainer"]
 layout_mode = 2
 text = "게임 시작"
@@ -37,7 +42,20 @@ text = "설정"
 layout_mode = 2
 text = "리더보드"
 
+[node name="ShopButton" type="Button" parent="VBoxContainer"]
+layout_mode = 2
+tooltip_text = "준비 중입니다."
+text = "상점"
+
+[node name="CustomizeButton" type="Button" parent="VBoxContainer"]
+layout_mode = 2
+tooltip_text = "준비 중입니다."
+text = "꾸미기"
+
+[connection signal="pressed" from="VBoxContainer/ContinueButton" to="." method="_on_continue_pressed"]
 [connection signal="pressed" from="VBoxContainer/NewGameButton" to="." method="_on_new_game_pressed"]
 [connection signal="pressed" from="VBoxContainer/DailyPuzzleButton" to="." method="_on_daily_puzzle_pressed"]
 [connection signal="pressed" from="VBoxContainer/SettingsButton" to="." method="_on_settings_pressed"]
 [connection signal="pressed" from="VBoxContainer/LeaderboardButton" to="." method="_on_leaderboard_pressed"]
+[connection signal="pressed" from="VBoxContainer/ShopButton" to="." method="_on_shop_pressed"]
+[connection signal="pressed" from="VBoxContainer/CustomizeButton" to="." method="_on_customize_pressed"]
