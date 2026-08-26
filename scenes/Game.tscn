@@ -48,12 +48,15 @@ grow_vertical = 0
 
 [node name="FillButton" type="Button" parent="ToolBar"]
 layout_mode = 2
-text = "채우기"
+tooltip_text = "이 칸을 검은색으로 확정합니다."
+text = "검은색"
 
 [node name="ClearButton" type="Button" parent="ToolBar"]
 layout_mode = 2
-text = "비우기"
+tooltip_text = "이 칸을 흰색(빈 칸)으로 확정합니다."
+text = "하얀색"
 
 [node name="MarkButton" type="Button" parent="ToolBar"]
 layout_mode = 2
-text = "표시하기"
+tooltip_text = "정답으로 채점되지 않는 개인 메모입니다. 헷갈리는 칸에 표시해뒀다가 나중에 다시 확인하세요."
+text = "메모"

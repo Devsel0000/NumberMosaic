@@ -5,7 +5,7 @@ enum CellState { EMPTY, FILLED, MARKED }
 
 signal puzzle_completed(elapsed_seconds: float)
 signal game_over(mistake_count: int)
-signal mistake_made(mistake_count: int)
+signal mistake_made(mistake_count: int, x: int, y: int)
 
 var current_puzzle: PuzzleModel
 var current_mode: GameMode = GameMode.NORMAL
@@ -31,15 +31,15 @@ func set_cell_state(x: int, y: int, state: CellState) -> void:
 	if current_puzzle == null:
 		return
 	current_puzzle.set_cell_state(x, y, state)
-	# 오답 판정은 "채우기"로 확정할 때만 한다 (AC-03). 비우기/표시하기는 실수로 세지 않는다.
+	# 오답 판정은 "채우기"로 확정할 때만 한다 (AC-03). 비우기/메모는 실수로 세지 않는다.
 	if current_mode == GameMode.CHALLENGE and state == CellState.FILLED and not current_puzzle.is_cell_correct(x, y):
-		_register_mistake()
+		_register_mistake(x, y)
 	if current_puzzle.is_solved():
 		puzzle_completed.emit(elapsed_seconds)
 
-func _register_mistake() -> void:
+func _register_mistake(x: int, y: int) -> void:
 	mistake_count += 1
-	mistake_made.emit(mistake_count)
+	mistake_made.emit(mistake_count, x, y)
 	if mistake_count >= mistake_limit:
 		game_over.emit(mistake_count)
 
