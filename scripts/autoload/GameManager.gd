@@ -30,10 +30,10 @@ func start_daily_puzzle() -> void:
 	var today_seed := _seed_from_date()
 	start_new_game(SettingsManager.grid_size, SettingsManager.density, GameMode.CHALLENGE, today_seed)
 
-func set_cell_state(x: int, y: int, state: CellState) -> void:
+func set_cell_state(x: int, y: int, state: CellState, memo_color: int = -1) -> void:
 	if current_puzzle == null:
 		return
-	current_puzzle.set_cell_state(x, y, state)
+	current_puzzle.set_cell_state(x, y, state, memo_color)
 	# 오답 판정은 "채우기"로 확정할 때만 한다 (AC-03). 비우기/메모는 실수로 세지 않는다.
 	if current_mode == GameMode.CHALLENGE and state == CellState.FILLED and not current_puzzle.is_cell_correct(x, y):
 		_register_mistake(x, y)

@@ -30,6 +30,7 @@ static func generate(seed_value: int, size: int, density: float) -> PuzzleModel:
 	model.clues = _compute_clues(model.solution, size)
 	model.clues_shown = _all_clues_shown(size)
 	model.cell_states = _empty_cell_states(size)
+	model.memo_colors = _empty_memo_colors(size)
 	return model
 
 static func _generate_random_solution(rng: RandomNumberGenerator, size: int, density: float) -> Array:
@@ -77,3 +78,12 @@ static func _empty_cell_states(size: int) -> Array:
 			row.append(GameManager.CellState.EMPTY)
 		states.append(row)
 	return states
+
+static func _empty_memo_colors(size: int) -> Array:
+	var colors := []
+	for _y in size:
+		var row := []
+		for _x in size:
+			row.append(-1)
+		colors.append(row)
+	return colors

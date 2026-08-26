@@ -7,8 +7,9 @@ const MAIN_SCENE := "res://scenes/Main.tscn"
 const CELL_MIN_SIZE := 24
 const CELL_MAX_SIZE := 64
 const GRID_SIDE_PADDING := 32.0
-const GRID_HEIGHT_RATIO := 0.55  # TopBar/ToolBar 등에 내줄 여유를 감안한 세로 사용 비율
+const GRID_HEIGHT_RATIO := 0.5  # TopBar/ToolBar 등에 내줄 여유를 감안한 세로 사용 비율
 const WRONG_FLASH_SECONDS := 0.4
+const MEMO_SWATCH_SIZE := 36
 
 const COLOR_EMPTY_BG := Color("#adaba2")   # 회색 - 아직 손대지 않은 기본 상태
 const COLOR_EMPTY_FONT := Color("#202020")
@@ -16,39 +17,51 @@ const COLOR_WHITE_BG := Color("#fcfcf8")   # 하얀색 - "하얀색" 도구로 �
 const COLOR_WHITE_FONT := Color("#202020")
 const COLOR_FILLED_BG := Color("#1a1a1a")
 const COLOR_FILLED_FONT := Color("#fafafa")
-const COLOR_MARKED_BG := Color("#f5b301")
 const COLOR_MARKED_FONT := Color("#202020")
 const COLOR_WRONG_BG := Color("#e53e3e")
 const COLOR_WRONG_FONT := Color("#ffffff")
 const CELL_BORDER_COLOR := Color(0, 0, 0, 0.15)
 
-enum ToolMode { FILL, CLEAR, MARK }
+# 메모 색상 팔레트 (6종). 인덱스가 PuzzleModel.memo_colors에 그대로 저장된다.
+const MEMO_COLORS: Array[Color] = [
+	Color("#f5b301"),  # 호박색
+	Color("#3d8bd4"),  # 파랑
+	Color("#4caf50"),  # 초록
+	Color("#e0559a"),  # 분홍
+	Color("#8e44ad"),  # 보라
+	Color("#16a085"),  # 청록
+]
+
+enum ToolMode { FILL, CLEAR, MEMO }
 
 var current_tool: ToolMode = ToolMode.FILL
+var current_memo_color: int = 0
 var cell_buttons: Array = []
 var _finished := false
 
 var _style_empty: StyleBoxFlat
 var _style_white: StyleBoxFlat
 var _style_filled: StyleBoxFlat
-var _style_marked: StyleBoxFlat
 var _style_wrong: StyleBoxFlat
+var _memo_styles: Array[StyleBoxFlat] = []
+var _memo_buttons: Array[Button] = []
 
 @onready var grid_container: GridContainer = $GridContainer
 @onready var back_button: Button = $TopBar/BackButton
 @onready var difficulty_label: Label = $TopBar/DifficultyLabel
 @onready var time_label: Label = $TopBar/TimeLabel
 @onready var mistake_label: Label = $TopBar/MistakeLabel
-@onready var fill_button: Button = $ToolBar/FillButton
-@onready var clear_button: Button = $ToolBar/ClearButton
-@onready var mark_button: Button = $ToolBar/MarkButton
+@onready var fill_button: Button = $ToolBar/PrimaryRow/FillButton
+@onready var clear_button: Button = $ToolBar/PrimaryRow/ClearButton
+@onready var memo_row: HBoxContainer = $ToolBar/MemoRow
 
 func _ready() -> void:
 	_style_empty = _make_cell_style(COLOR_EMPTY_BG)
 	_style_white = _make_cell_style(COLOR_WHITE_BG)
 	_style_filled = _make_cell_style(COLOR_FILLED_BG)
-	_style_marked = _make_cell_style(COLOR_MARKED_BG)
 	_style_wrong = _make_cell_style(COLOR_WRONG_BG)
+	for color in MEMO_COLORS:
+		_memo_styles.append(_make_cell_style(color))
 
 	GameManager.puzzle_completed.connect(_on_puzzle_completed)
 	GameManager.game_over.connect(_on_game_over)
@@ -56,11 +69,11 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	back_button.pressed.connect(_on_back_pressed)
 
-	for button in [fill_button, clear_button, mark_button]:
-		button.toggle_mode = true
-	fill_button.pressed.connect(_set_tool.bind(ToolMode.FILL))
-	clear_button.pressed.connect(_set_tool.bind(ToolMode.CLEAR))
-	mark_button.pressed.connect(_set_tool.bind(ToolMode.MARK))
+	fill_button.toggle_mode = true
+	clear_button.toggle_mode = true
+	fill_button.pressed.connect(_set_tool.bind(ToolMode.FILL, -1))
+	clear_button.pressed.connect(_set_tool.bind(ToolMode.CLEAR, -1))
+	_build_memo_buttons()
 
 	if GameManager.current_puzzle == null:
 		if not SaveManager.load_saved_game():
@@ -68,7 +81,7 @@ func _ready() -> void:
 
 	_build_grid()
 	_update_top_bar()
-	_set_tool(ToolMode.FILL)
+	_set_tool(ToolMode.FILL, -1)
 
 func _process(delta: float) -> void:
 	GameManager.elapsed_seconds += delta
@@ -85,6 +98,18 @@ func _make_cell_style(bg_color: Color) -> StyleBoxFlat:
 	style.set_border_width_all(1)
 	style.border_color = CELL_BORDER_COLOR
 	return style
+
+func _build_memo_buttons() -> void:
+	for i in MEMO_COLORS.size():
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(MEMO_SWATCH_SIZE, MEMO_SWATCH_SIZE)
+		button.toggle_mode = true
+		button.focus_mode = Control.FOCUS_NONE
+		button.tooltip_text = "메모 색상 %d. 같은 색으로 표시된 칸을 다시 누르면 지워집니다." % (i + 1)
+		_apply_cell_look(button, _memo_styles[i], COLOR_MARKED_FONT)
+		button.pressed.connect(_set_tool.bind(ToolMode.MEMO, i))
+		memo_row.add_child(button)
+		_memo_buttons.append(button)
 
 func _compute_cell_size(grid_size: int) -> int:
 	var viewport_size := get_viewport_rect().size
@@ -132,7 +157,10 @@ func _refresh_cell(x: int, y: int) -> void:
 			style = _style_filled
 			font_color = COLOR_FILLED_FONT
 		GameManager.CellState.MARKED:
-			style = _style_marked
+			var memo_index: int = puzzle.memo_colors[y][x]
+			if memo_index < 0 or memo_index >= _memo_styles.size():
+				memo_index = 0
+			style = _memo_styles[memo_index]
 			font_color = COLOR_MARKED_FONT
 		GameManager.CellState.WHITE:
 			style = _style_white
@@ -150,22 +178,41 @@ func _apply_cell_look(button: Button, style: StyleBoxFlat, font_color: Color) ->
 		button.add_theme_color_override(font_key, font_color)
 
 func _on_cell_touched(x: int, y: int) -> void:
-	var state: GameManager.CellState = {
-		ToolMode.FILL: GameManager.CellState.FILLED,
-		ToolMode.CLEAR: GameManager.CellState.WHITE,
-		ToolMode.MARK: GameManager.CellState.MARKED,
-	}[current_tool]
-	GameManager.set_cell_state(x, y, state)
+	var target_state: GameManager.CellState
+	var target_memo_color := -1
+	match current_tool:
+		ToolMode.FILL:
+			target_state = GameManager.CellState.FILLED
+		ToolMode.CLEAR:
+			target_state = GameManager.CellState.WHITE
+		ToolMode.MEMO:
+			target_state = GameManager.CellState.MARKED
+			target_memo_color = current_memo_color
+
+	# 같은 도구(같은 메모 색 포함)로 이미 확정된 칸을 다시 누르면 지운다.
+	var puzzle := GameManager.current_puzzle
+	var already_same: bool = puzzle.cell_states[y][x] == target_state
+	if already_same and target_state == GameManager.CellState.MARKED:
+		already_same = puzzle.memo_colors[y][x] == target_memo_color
+
+	if already_same:
+		GameManager.set_cell_state(x, y, GameManager.CellState.EMPTY)
+	else:
+		GameManager.set_cell_state(x, y, target_state, target_memo_color)
+
 	_refresh_cell(x, y)
 	_update_top_bar()
 	if not _finished:
 		SaveManager.save_current_game()
 
-func _set_tool(tool_mode: ToolMode) -> void:
+func _set_tool(tool_mode: ToolMode, memo_color: int) -> void:
 	current_tool = tool_mode
+	if tool_mode == ToolMode.MEMO:
+		current_memo_color = memo_color
 	fill_button.button_pressed = tool_mode == ToolMode.FILL
 	clear_button.button_pressed = tool_mode == ToolMode.CLEAR
-	mark_button.button_pressed = tool_mode == ToolMode.MARK
+	for i in _memo_buttons.size():
+		_memo_buttons[i].button_pressed = tool_mode == ToolMode.MEMO and i == current_memo_color
 
 func _update_top_bar() -> void:
 	var puzzle := GameManager.current_puzzle

@@ -8,14 +8,16 @@ var clues: Array = []          # clues[y][x] = 0..9, 채워진 이웃(3x3, 자�
 var clues_shown: Array = []    # clues_shown[y][x] = 이 셀의 숫자를 화면에 노출할지 여부
 var solution: Array = []       # solution[y][x] = true(검정)/false(흰색)
 var cell_states: Array = []    # cell_states[y][x] = GameManager.CellState
+var memo_colors: Array = []    # memo_colors[y][x] = 0..5 (MARKED일 때만 유효), 그 외 -1
 
 func _init(p_size: int = 0, p_seed: int = 0, p_density: float = 0.0) -> void:
 	size = p_size
 	seed_value = p_seed
 	density = p_density
 
-func set_cell_state(x: int, y: int, state) -> void:
+func set_cell_state(x: int, y: int, state, memo_color: int = -1) -> void:
 	cell_states[y][x] = state
+	memo_colors[y][x] = memo_color if state == GameManager.CellState.MARKED else -1
 
 func is_cell_correct(x: int, y: int) -> bool:
 	var is_filled: bool = cell_states[y][x] == GameManager.CellState.FILLED
@@ -39,6 +41,7 @@ func to_dict() -> Dictionary:
 		"clues_shown": clues_shown,
 		"solution": solution,
 		"cell_states": cell_states,
+		"memo_colors": memo_colors,
 	}
 
 static func from_dict(data: Dictionary) -> PuzzleModel:
@@ -47,4 +50,5 @@ static func from_dict(data: Dictionary) -> PuzzleModel:
 	model.clues_shown = data["clues_shown"]
 	model.solution = data["solution"]
 	model.cell_states = data["cell_states"]
+	model.memo_colors = data.get("memo_colors", [])
 	return model
