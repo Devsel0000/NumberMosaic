@@ -22,18 +22,24 @@ const COLOR_WRONG_BG := Color("#e53e3e")
 const COLOR_WRONG_FONT := Color("#ffffff")
 const CELL_BORDER_COLOR := Color(0, 0, 0, 0.15)
 
+# 클루 숫자 글자색 오버라이드: 이웃 상태만으로 판단하는 "자체 모순 검사"라서
+# 도전 모드 여부와 무관하게 항상 적용된다 (오답 시 배경이 잠깐 빨갛게 깜빡이는
+# 기존 피드백과는 별개 — 그건 정답과 비교, 이건 클루 숫자와의 논리적 정합성만 확인).
+const COLOR_CLUE_CONTRADICTED := Color("#d32f2f")  # 이웃 상태가 클루 숫자와 모순
+const COLOR_CLUE_FULLY_USED := Color("#8a8a8a")    # 이웃이 전부 확정돼 이 클루를 다 썼음
+
 # 메모 색상 팔레트(6종)와 각 색에 대응하는 아이콘. 색맹 등으로 색만으로 구분하기
 # 어려운 사용자를 위해 스와치 버튼에 아이콘을 함께 표시한다. 인덱스가
 # PuzzleModel.memo_colors에 그대로 저장된다.
 const MEMO_COLORS: Array[Color] = [
-	Color("#f5b301"),  # 호박색
+	Color("#f5b301"),  # 노랑
 	Color("#3d8bd4"),  # 파랑
 	Color("#4caf50"),  # 초록
 	Color("#e0559a"),  # 분홍
 	Color("#8e44ad"),  # 보라
-	Color("#16a085"),  # 청록
+	Color("#e67e22"),  # 주황
 ]
-const MEMO_ICONS: Array[String] = ["🟡", "🔵", "🟢", "💗", "🟣", "🔷"]
+const MEMO_ICONS: Array[String] = ["☀️", "🌙", "🍃", "🍑", "🍇", "🍊"]
 
 const DIFFICULTY_LABELS := {
 	SettingsManager.Difficulty.EASY: "쉬움",
@@ -43,6 +49,7 @@ const DIFFICULTY_LABELS := {
 }
 
 enum ToolMode { FILL, CLEAR, MEMO }
+enum ClueStatus { NORMAL, CONTRADICTED, FULLY_USED }
 
 var current_tool: ToolMode = ToolMode.FILL
 var current_memo_color: int = 0
@@ -164,6 +171,17 @@ func _refresh_all_cells() -> void:
 		for x in puzzle.size:
 			_refresh_cell(x, y)
 
+# (x, y)가 바뀌면 그 칸을 클루로 삼는 3x3 이웃 전부의 모순/완료 표시도 다시
+# 계산해야 하므로, 단일 칸이 아니라 그 3x3 범위를 통째로 갱신한다.
+func _refresh_neighborhood(x: int, y: int) -> void:
+	var puzzle := GameManager.current_puzzle
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var nx := x + dx
+			var ny := y + dy
+			if nx >= 0 and nx < puzzle.size and ny >= 0 and ny < puzzle.size:
+				_refresh_cell(nx, ny)
+
 func _refresh_cell(x: int, y: int) -> void:
 	var puzzle := GameManager.current_puzzle
 	var button: Button = cell_buttons[y][x]
@@ -186,8 +204,41 @@ func _refresh_cell(x: int, y: int) -> void:
 		_:
 			style = _style_empty
 			font_color = COLOR_EMPTY_FONT
+	if puzzle.clues_shown[y][x]:
+		match _clue_status(x, y):
+			ClueStatus.CONTRADICTED:
+				font_color = COLOR_CLUE_CONTRADICTED
+			ClueStatus.FULLY_USED:
+				font_color = COLOR_CLUE_FULLY_USED
 	_apply_cell_look(button, style, font_color)
 	button.text = str(puzzle.clues[y][x]) if puzzle.clues_shown[y][x] else ""
+
+# 이 클루(x, y)의 3x3 이웃(자기 자신 포함) 중 확정된 칸들이 클루 숫자와 모순되는지,
+# 혹은 남은 미정 칸이 없어 이 클루의 정보를 이미 다 썼는지 판단한다.
+# FILLED/WHITE만 "확정"으로 치고, EMPTY/MARKED(메모)는 아직 미정으로 취급한다.
+func _clue_status(x: int, y: int) -> ClueStatus:
+	var puzzle := GameManager.current_puzzle
+	var clue: int = puzzle.clues[y][x]
+	var known_black := 0
+	var unknown_count := 0
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var nx := x + dx
+			var ny := y + dy
+			if nx < 0 or nx >= puzzle.size or ny < 0 or ny >= puzzle.size:
+				continue
+			match puzzle.cell_states[ny][nx]:
+				GameManager.CellState.FILLED:
+					known_black += 1
+				GameManager.CellState.WHITE:
+					pass
+				_:
+					unknown_count += 1
+	if known_black > clue or known_black + unknown_count < clue:
+		return ClueStatus.CONTRADICTED
+	if unknown_count == 0:
+		return ClueStatus.FULLY_USED
+	return ClueStatus.NORMAL
 
 func _apply_cell_look(button: Button, style: StyleBoxFlat, font_color: Color) -> void:
 	for theme_key in ["normal", "hover", "pressed", "focus"]:
@@ -218,7 +269,7 @@ func _on_cell_touched(x: int, y: int) -> void:
 	else:
 		GameManager.set_cell_state(x, y, target_state, target_memo_color)
 
-	_refresh_cell(x, y)
+	_refresh_neighborhood(x, y)
 	_update_top_bar()
 	if not _finished:
 		SaveManager.save_current_game()
@@ -227,7 +278,7 @@ func _on_undo_pressed() -> void:
 	var cell := GameManager.undo()
 	if cell.x < 0:
 		return
-	_refresh_cell(cell.x, cell.y)
+	_refresh_neighborhood(cell.x, cell.y)
 	_update_top_bar()
 	if not _finished:
 		SaveManager.save_current_game()
