@@ -6,6 +6,9 @@ func save_current_game() -> void:
 	if GameManager.current_puzzle == null:
 		return
 	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("Failed to open save file for writing: %s" % error_string(FileAccess.get_open_error()))
+		return
 	file.store_var(GameManager.current_puzzle.to_dict())
 	file.store_var({
 		"mode": GameManager.current_mode,
@@ -22,6 +25,9 @@ func load_saved_game() -> bool:
 	if not has_saved_game():
 		return false
 	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file == null:
+		push_warning("Failed to open save file for reading: %s" % error_string(FileAccess.get_open_error()))
+		return false
 	var puzzle_dict: Dictionary = file.get_var()
 	var state_dict: Dictionary = file.get_var()
 	file.close()
