@@ -3,17 +3,17 @@ extends RefCounted
 
 var size: int
 var seed_value: int
-var density: float
+var clue_reveal_ratio: float
 var clues: Array = []          # clues[y][x] = 0..9, 채워진 이웃(3x3, 자기 자신 포함) 수
 var clues_shown: Array = []    # clues_shown[y][x] = 이 셀의 숫자를 화면에 노출할지 여부
 var solution: Array = []       # solution[y][x] = true(검정)/false(흰색)
 var cell_states: Array = []    # cell_states[y][x] = GameManager.CellState
 var memo_colors: Array = []    # memo_colors[y][x] = 0..5 (MARKED일 때만 유효), 그 외 -1
 
-func _init(p_size: int = 0, p_seed: int = 0, p_density: float = 0.0) -> void:
+func _init(p_size: int = 0, p_seed: int = 0, p_clue_reveal_ratio: float = 0.0) -> void:
 	size = p_size
 	seed_value = p_seed
-	density = p_density
+	clue_reveal_ratio = p_clue_reveal_ratio
 
 func set_cell_state(x: int, y: int, state, memo_color: int = -1) -> void:
 	cell_states[y][x] = state
@@ -36,7 +36,7 @@ func to_dict() -> Dictionary:
 	return {
 		"size": size,
 		"seed_value": seed_value,
-		"density": density,
+		"clue_reveal_ratio": clue_reveal_ratio,
 		"clues": clues,
 		"clues_shown": clues_shown,
 		"solution": solution,
@@ -45,7 +45,7 @@ func to_dict() -> Dictionary:
 	}
 
 static func from_dict(data: Dictionary) -> PuzzleModel:
-	var model := PuzzleModel.new(data["size"], data["seed_value"], data["density"])
+	var model := PuzzleModel.new(data["size"], data["seed_value"], data.get("clue_reveal_ratio", 0.55))
 	model.clues = data["clues"]
 	model.clues_shown = data["clues_shown"]
 	model.solution = data["solution"]

@@ -17,7 +17,7 @@ func _on_continue_pressed() -> void:
 func _on_new_game_pressed() -> void:
 	GameManager.is_daily_puzzle = false
 	var mode := GameManager.GameMode.CHALLENGE if SettingsManager.challenge_mode_default else GameManager.GameMode.NORMAL
-	GameManager.start_new_game(SettingsManager.grid_size, SettingsManager.density, mode)
+	GameManager.start_new_game(SettingsManager.grid_size, SettingsManager.clue_reveal_ratio, mode, SettingsManager.difficulty)
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 func _on_daily_puzzle_pressed() -> void:

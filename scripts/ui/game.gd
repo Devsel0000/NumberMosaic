@@ -22,7 +22,9 @@ const COLOR_WRONG_BG := Color("#e53e3e")
 const COLOR_WRONG_FONT := Color("#ffffff")
 const CELL_BORDER_COLOR := Color(0, 0, 0, 0.15)
 
-# 메모 색상 팔레트 (6종). 인덱스가 PuzzleModel.memo_colors에 그대로 저장된다.
+# 메모 색상 팔레트(6종)와 각 색에 대응하는 아이콘. 색맹 등으로 색만으로 구분하기
+# 어려운 사용자를 위해 스와치 버튼에 아이콘을 함께 표시한다. 인덱스가
+# PuzzleModel.memo_colors에 그대로 저장된다.
 const MEMO_COLORS: Array[Color] = [
 	Color("#f5b301"),  # 호박색
 	Color("#3d8bd4"),  # 파랑
@@ -31,6 +33,14 @@ const MEMO_COLORS: Array[Color] = [
 	Color("#8e44ad"),  # 보라
 	Color("#16a085"),  # 청록
 ]
+const MEMO_ICONS: Array[String] = ["🟡", "🔵", "🟢", "💗", "🟣", "🔷"]
+
+const DIFFICULTY_LABELS := {
+	SettingsManager.Difficulty.EASY: "쉬움",
+	SettingsManager.Difficulty.NORMAL: "보통",
+	SettingsManager.Difficulty.HARD: "어려움",
+	SettingsManager.Difficulty.CUSTOM: "커스텀",
+}
 
 enum ToolMode { FILL, CLEAR, MEMO }
 
@@ -48,6 +58,7 @@ var _memo_buttons: Array[Button] = []
 
 @onready var grid_container: GridContainer = $GridContainer
 @onready var back_button: Button = $TopBar/BackButton
+@onready var undo_button: Button = $TopBar/UndoButton
 @onready var difficulty_label: Label = $TopBar/DifficultyLabel
 @onready var time_label: Label = $TopBar/TimeLabel
 @onready var mistake_label: Label = $TopBar/MistakeLabel
@@ -68,6 +79,7 @@ func _ready() -> void:
 	GameManager.mistake_made.connect(_on_mistake_made)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	back_button.pressed.connect(_on_back_pressed)
+	undo_button.pressed.connect(_on_undo_pressed)
 
 	fill_button.toggle_mode = true
 	clear_button.toggle_mode = true
@@ -77,7 +89,12 @@ func _ready() -> void:
 
 	if GameManager.current_puzzle == null:
 		if not SaveManager.load_saved_game():
-			GameManager.start_new_game(SettingsManager.grid_size, SettingsManager.density, GameManager.GameMode.NORMAL)
+			GameManager.start_new_game(
+				SettingsManager.grid_size,
+				SettingsManager.clue_reveal_ratio,
+				GameManager.GameMode.NORMAL,
+				SettingsManager.difficulty
+			)
 
 	_build_grid()
 	_update_top_bar()
@@ -105,6 +122,7 @@ func _build_memo_buttons() -> void:
 		button.custom_minimum_size = Vector2(MEMO_SWATCH_SIZE, MEMO_SWATCH_SIZE)
 		button.toggle_mode = true
 		button.focus_mode = Control.FOCUS_NONE
+		button.text = MEMO_ICONS[i]
 		button.tooltip_text = "메모 색상 %d. 같은 색으로 표시된 칸을 다시 누르면 지워집니다." % (i + 1)
 		_apply_cell_look(button, _memo_styles[i], COLOR_MARKED_FONT)
 		button.pressed.connect(_set_tool.bind(ToolMode.MEMO, i))
@@ -205,6 +223,15 @@ func _on_cell_touched(x: int, y: int) -> void:
 	if not _finished:
 		SaveManager.save_current_game()
 
+func _on_undo_pressed() -> void:
+	var cell := GameManager.undo()
+	if cell.x < 0:
+		return
+	_refresh_cell(cell.x, cell.y)
+	_update_top_bar()
+	if not _finished:
+		SaveManager.save_current_game()
+
 func _set_tool(tool_mode: ToolMode, memo_color: int) -> void:
 	current_tool = tool_mode
 	if tool_mode == ToolMode.MEMO:
@@ -217,8 +244,10 @@ func _set_tool(tool_mode: ToolMode, memo_color: int) -> void:
 func _update_top_bar() -> void:
 	var puzzle := GameManager.current_puzzle
 	var mode_text := "도전" if GameManager.current_mode == GameManager.GameMode.CHALLENGE else "일반"
-	difficulty_label.text = "난이도: %dx%d (%s)" % [puzzle.size, puzzle.size, mode_text]
+	var difficulty_text: String = DIFFICULTY_LABELS.get(GameManager.current_difficulty, "?")
+	difficulty_label.text = "%s %dx%d (%s)" % [difficulty_text, puzzle.size, puzzle.size, mode_text]
 	mistake_label.text = "실수: %d/%d" % [GameManager.mistake_count, GameManager.mistake_limit]
+	undo_button.disabled = not GameManager.can_undo()
 	_update_time_label()
 
 func _update_time_label() -> void:
@@ -243,6 +272,7 @@ func _on_back_pressed() -> void:
 func _on_puzzle_completed(_elapsed_seconds: float) -> void:
 	_finished = true
 	set_process(false)
+	StatsManager.record_completion(GameManager.current_difficulty, GameManager.current_mode, GameManager.elapsed_seconds)
 	SaveManager.clear_saved_game()
 	get_tree().change_scene_to_file(PUZZLE_COMPLETE_SCENE)
 

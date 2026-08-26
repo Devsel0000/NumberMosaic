@@ -27,6 +27,11 @@ text = "축하합니다! 퍼즐을 완료했습니다."
 layout_mode = 2
 text = "완료 시간: 00:00"
 
+[node name="StatsLabel" type="Label" parent="VBoxContainer"]
+layout_mode = 2
+horizontal_alignment = 1
+text = "이 난이도 기록: -"
+
 [node name="BackButton" type="Button" parent="VBoxContainer"]
 layout_mode = 2
 text = "메인으로"

@@ -20,6 +20,12 @@ layout_mode = 2
 tooltip_text = "메인 화면으로 돌아갑니다. 진행 상황은 자동 저장됩니다."
 text = "◀ 메인"
 
+[node name="UndoButton" type="Button" parent="TopBar"]
+layout_mode = 2
+tooltip_text = "마지막 칸 변경을 취소합니다. 이미 카운트된 실수는 되돌리지 않습니다."
+disabled = true
+text = "↶ 실행취소"
+
 [node name="DifficultyLabel" type="Label" parent="TopBar"]
 layout_mode = 2
 text = "난이도: -"

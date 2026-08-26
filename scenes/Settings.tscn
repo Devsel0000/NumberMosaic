@@ -17,6 +17,30 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
+[node name="DifficultyLabel" type="Label" parent="VBoxContainer"]
+layout_mode = 2
+text = "난이도"
+
+[node name="DifficultyRow" type="HBoxContainer" parent="VBoxContainer"]
+layout_mode = 2
+alignment = 1
+
+[node name="EasyButton" type="Button" parent="VBoxContainer/DifficultyRow"]
+layout_mode = 2
+text = "쉬움"
+
+[node name="NormalButton" type="Button" parent="VBoxContainer/DifficultyRow"]
+layout_mode = 2
+text = "보통"
+
+[node name="HardButton" type="Button" parent="VBoxContainer/DifficultyRow"]
+layout_mode = 2
+text = "어려움"
+
+[node name="CustomButton" type="Button" parent="VBoxContainer/DifficultyRow"]
+layout_mode = 2
+text = "커스텀"
+
 [node name="GridSizeLabel" type="Label" parent="VBoxContainer"]
 layout_mode = 2
 text = "격자 크기 (5~20)"
@@ -27,16 +51,16 @@ min_value = 5
 max_value = 20
 value = 10
 
-[node name="DensityLabel" type="Label" parent="VBoxContainer"]
+[node name="ClueRevealLabel" type="Label" parent="VBoxContainer"]
 layout_mode = 2
-text = "단서 밀도"
+text = "단서 공개 비율 (낮을수록 어려움)"
 
-[node name="DensitySlider" type="HSlider" parent="VBoxContainer"]
+[node name="ClueRevealSlider" type="HSlider" parent="VBoxContainer"]
 layout_mode = 2
 min_value = 0.0
 max_value = 1.0
 step = 0.05
-value = 0.5
+value = 0.55
 
 [node name="ChallengeModeToggle" type="CheckButton" parent="VBoxContainer"]
 layout_mode = 2
@@ -47,6 +71,6 @@ layout_mode = 2
 text = "저장"
 
 [connection signal="value_changed" from="VBoxContainer/GridSizeSlider" to="." method="_on_grid_size_changed"]
-[connection signal="value_changed" from="VBoxContainer/DensitySlider" to="." method="_on_density_changed"]
+[connection signal="value_changed" from="VBoxContainer/ClueRevealSlider" to="." method="_on_clue_reveal_changed"]
 [connection signal="toggled" from="VBoxContainer/ChallengeModeToggle" to="." method="_on_challenge_mode_toggled"]
 [connection signal="pressed" from="VBoxContainer/SaveButton" to="." method="_on_save_pressed"]
