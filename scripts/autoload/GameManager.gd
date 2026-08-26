@@ -1,0 +1,46 @@
+extends Node
+
+enum GameMode { NORMAL, CHALLENGE }
+enum CellState { EMPTY, FILLED, MARKED }
+
+signal puzzle_completed(elapsed_seconds: float)
+signal game_over(mistake_count: int)
+signal mistake_made(mistake_count: int)
+
+var current_puzzle: PuzzleModel
+var current_mode: GameMode = GameMode.NORMAL
+var mistake_count: int = 0
+var mistake_limit: int = 5
+var elapsed_seconds: float = 0.0
+var is_daily_puzzle: bool = false
+
+func start_new_game(grid_size: int, density: float, mode: GameMode, seed_value: int = -1) -> void:
+	current_mode = mode
+	mistake_count = 0
+	elapsed_seconds = 0.0
+	var actual_seed := seed_value if seed_value != -1 else randi()
+	current_puzzle = PuzzleGenerator.generate(actual_seed, grid_size, density)
+
+func start_daily_puzzle() -> void:
+	is_daily_puzzle = true
+	var today_seed := _seed_from_date()
+	start_new_game(SettingsManager.grid_size, SettingsManager.density, GameMode.CHALLENGE, today_seed)
+
+func set_cell_state(x: int, y: int, state: CellState) -> void:
+	if current_puzzle == null:
+		return
+	current_puzzle.set_cell_state(x, y, state)
+	if current_mode == GameMode.CHALLENGE and not current_puzzle.is_cell_correct(x, y):
+		_register_mistake()
+	if current_puzzle.is_solved():
+		puzzle_completed.emit(elapsed_seconds)
+
+func _register_mistake() -> void:
+	mistake_count += 1
+	mistake_made.emit(mistake_count)
+	if mistake_count >= mistake_limit:
+		game_over.emit(mistake_count)
+
+func _seed_from_date() -> int:
+	var date := Time.get_date_dict_from_system(true)
+	return date.year * 10000 + date.month * 100 + date.day

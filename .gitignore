@@ -1,0 +1,23 @@
+# Godot 4 generated/local files
+.godot/
+.import/
+export_presets.cfg
+*.translation
+
+# Mono/C# (unused, but ignore just in case)
+.mono/
+data_*/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor/IDE
+.vscode/
+*.swp
+
+# Build/export output
+build/
+export/
+android/build/
+android/.gradle/
