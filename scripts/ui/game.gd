@@ -28,9 +28,7 @@ const CELL_BORDER_COLOR := Color(0, 0, 0, 0.15)
 const COLOR_CLUE_CONTRADICTED := Color("#d32f2f")  # 이웃 상태가 클루 숫자와 모순
 const COLOR_CLUE_FULLY_USED := Color("#8a8a8a")    # 이웃이 전부 확정돼 이 클루를 다 썼음
 
-# 메모 색상 팔레트(6종)와 각 색에 대응하는 아이콘. 색맹 등으로 색만으로 구분하기
-# 어려운 사용자를 위해 스와치 버튼에 아이콘을 함께 표시한다. 인덱스가
-# PuzzleModel.memo_colors에 그대로 저장된다.
+# 메모 색상 팔레트 (6종). 인덱스가 PuzzleModel.memo_colors에 그대로 저장된다.
 const MEMO_COLORS: Array[Color] = [
 	Color("#f5b301"),  # 노랑
 	Color("#3d8bd4"),  # 파랑
@@ -39,7 +37,6 @@ const MEMO_COLORS: Array[Color] = [
 	Color("#8e44ad"),  # 보라
 	Color("#e67e22"),  # 주황
 ]
-const MEMO_ICONS: Array[String] = ["☀️", "🌙", "🍃", "🍑", "🍇", "🍊"]
 
 const DIFFICULTY_LABELS := {
 	SettingsManager.Difficulty.EASY: "쉬움",
@@ -129,7 +126,6 @@ func _build_memo_buttons() -> void:
 		button.custom_minimum_size = Vector2(MEMO_SWATCH_SIZE, MEMO_SWATCH_SIZE)
 		button.toggle_mode = true
 		button.focus_mode = Control.FOCUS_NONE
-		button.text = MEMO_ICONS[i]
 		button.tooltip_text = "메모 색상 %d. 같은 색으로 표시된 칸을 다시 누르면 지워집니다." % (i + 1)
 		_apply_cell_look(button, _memo_styles[i], COLOR_MARKED_FONT)
 		button.pressed.connect(_set_tool.bind(ToolMode.MEMO, i))
