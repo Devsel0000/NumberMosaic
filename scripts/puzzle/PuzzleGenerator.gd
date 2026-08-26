@@ -21,13 +21,24 @@ extends RefCounted
 #
 # TODO: 위 1~4단계와 density 재노출 단계를 실제로 구현하고, PuzzleSolver를 이용해
 # 재시도 루프(+최대 재시도 횟수)를 추가할 것. 20x20 기준 2초 이내 목표(비기능 요구사항).
+#
+# "자명한 클루" 최소 개수 보장: 원본(mosaic.c)의 start_point_check()는 클루만으로
+# 추론 없이 바로 확정되는 칸(이웃 전부 검정 = 중앙 9/모서리 6/꼭짓점 4, 또는 이웃
+# 전부 흰색 = 0)이 그리드에 최소 1개는 있는지만 확인한다. 여기서는 사용자가 시작
+# 지점을 여러 곳에서 잡을 수 있도록 최소 개수를 그보다 넉넉하게 요구한다.
+const MIN_TRIVIAL_CLUES := 2
+const MAX_GENERATION_ATTEMPTS := 200
+
 static func generate(seed_value: int, size: int, density: float) -> PuzzleModel:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 
 	var model := PuzzleModel.new(size, seed_value, density)
-	model.solution = _generate_random_solution(rng, size, density)
-	model.clues = _compute_clues(model.solution, size)
+	for _attempt in MAX_GENERATION_ATTEMPTS:
+		model.solution = _generate_random_solution(rng, size, density)
+		model.clues = _compute_clues(model.solution, size)
+		if _count_trivial_clues(model.clues, size) >= MIN_TRIVIAL_CLUES:
+			break
 	model.clues_shown = _all_clues_shown(size)
 	model.cell_states = _empty_cell_states(size)
 	model.memo_colors = _empty_memo_colors(size)
@@ -58,6 +69,27 @@ static func _count_filled_neighbors(solution: Array, size: int, cx: int, cy: int
 			var nx := cx + dx
 			var ny := cy + dy
 			if nx >= 0 and nx < size and ny >= 0 and ny < size and solution[ny][nx]:
+				count += 1
+	return count
+
+static func _neighbor_count(size: int, cx: int, cy: int) -> int:
+	var count := 0
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var nx := cx + dx
+			var ny := cy + dy
+			if nx >= 0 and nx < size and ny >= 0 and ny < size:
+				count += 1
+	return count
+
+# 클루가 0(이웃 전부 흰색)이거나 그 칸의 이웃 개수와 같으면(이웃 전부 검정) 논리적
+# 추론 없이 바로 확정할 수 있는 "자명한" 클루다.
+static func _count_trivial_clues(clues: Array, size: int) -> int:
+	var count := 0
+	for y in size:
+		for x in size:
+			var clue: int = clues[y][x]
+			if clue == 0 or clue == _neighbor_count(size, x, y):
 				count += 1
 	return count
 
