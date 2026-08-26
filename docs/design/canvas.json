@@ -1,0 +1,8 @@
+{
+  "artboards": [
+    { "file": "Main.dc.html", "x": 0, "y": 0, "w": 390, "h": 844, "title": "메인 (SC-03)" },
+    { "file": "Game.dc.html", "x": 550, "y": 0, "w": 390, "h": 844, "title": "게임 (SC-04)" },
+    { "file": "Settings.dc.html", "x": 1100, "y": 0, "w": 390, "h": 844, "title": "설정 (SC-05)" }
+  ],
+  "launch": { "view": "canvas" }
+}

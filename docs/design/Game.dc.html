@@ -1,0 +1,172 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-base: #F7F3EC;
+      --bg-surface: #FFFFFF;
+      --bg-inverse: #2B2A28;
+      --text-primary: #2B2A28;
+      --text-secondary: #7A7568;
+      --text-oninverse: #F7F3EC;
+      --accent: #CC6B49;
+      --danger: #C94F4F;
+      --grid-line: #E4DECE;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Noto Sans KR', system-ui, sans-serif; }
+    a { color: var(--accent); }
+    a:hover { color: #a8543a; }
+  </style>
+</helmet>
+<div style="width:390px; height:844px; background:var(--bg-base); display:flex; flex-direction:column; overflow:hidden;">
+
+  <!-- Top bar -->
+  <div style="display:flex; align-items:center; justify-content:space-between; padding:24px 18px 8px 18px;">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-primary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"></path></svg>
+    <div style="padding:6px 12px; border-radius:999px; background:var(--bg-surface); font-size:12px; font-weight:700; color:var(--text-secondary);">보통 · 8×8</div>
+    <div style="font-size:19px; font-weight:900; color:var(--text-primary); letter-spacing:0.5px;">02:14</div>
+    <div style="display:flex; gap:4px; align-items:center;">
+      <div style="width:8px; height:8px; border-radius:999px; background:var(--danger);"></div>
+      <div style="width:8px; height:8px; border-radius:999px; background:var(--danger);"></div>
+      <div style="width:8px; height:8px; border-radius:999px; background:var(--grid-line);"></div>
+      <div style="width:8px; height:8px; border-radius:999px; background:var(--grid-line);"></div>
+      <div style="width:8px; height:8px; border-radius:999px; background:var(--grid-line);"></div>
+    </div>
+  </div>
+
+  <!-- Item tray (placeholders for future items) -->
+  <div style="display:flex; gap:10px; padding:10px 18px 4px 18px;">
+    <div style="flex:1; display:flex; align-items:center; gap:8px; padding:10px 12px; border-radius:14px; border:1.5px dashed var(--grid-line); opacity:0.55;">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"></path></svg>
+      <div style="display:flex; flex-direction:column;">
+        <span style="font-size:12px; font-weight:700; color:var(--text-secondary);">한 칸 공개</span>
+        <span style="font-size:10px; color:var(--text-secondary);">준비 중</span>
+      </div>
+    </div>
+    <div style="flex:1; display:flex; align-items:center; gap:8px; padding:10px 12px; border-radius:14px; border:1.5px dashed var(--grid-line); opacity:0.55;">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+      <div style="display:flex; flex-direction:column;">
+        <span style="font-size:12px; font-weight:700; color:var(--text-secondary);">틀린 곳 확인</span>
+        <span style="font-size:10px; color:var(--text-secondary);">준비 중</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Grid area -->
+  <div style="flex:1; display:flex; align-items:center; justify-content:center;">
+    <div style="display:grid; grid-template-columns:repeat(8, 38px); grid-template-rows:repeat(8, 38px); border-radius:10px; overflow:hidden; box-shadow:0 1px 0 var(--grid-line);">
+      <sc-for list="{{cells}}" as="item" hint-placeholder-count="64">
+        <div style="width:38px; height:38px; background:{{item.bg}}; border:1px solid var(--grid-line); display:flex; align-items:center; justify-content:center; position:relative;">
+          <sc-if value="{{item.hasClue}}" hint-placeholder-val="{{true}}">
+            <span style="font-size:15px; font-weight:900; color:{{item.clueColor}};">{{item.clueText}}</span>
+          </sc-if>
+          <sc-if value="{{item.hasMemo}}" hint-placeholder-val="{{false}}">
+            <div style="position:absolute; top:0; right:0; width:0; height:0; border-style:solid; border-width:0 15px 15px 0; border-color:transparent {{item.memoColor}} transparent transparent;"></div>
+          </sc-if>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+
+  <!-- Memo color palette (shown while 표시 tool is active) -->
+  <div style="display:flex; flex-direction:column; gap:8px; padding:6px 18px 2px 18px;">
+    <div style="font-size:11px; font-weight:700; color:var(--text-secondary);">메모 색상</div>
+    <div style="display:flex; gap:10px;">
+      <div style="width:26px; height:26px; border-radius:999px; background:#E06666;"></div>
+      <div style="width:26px; height:26px; border-radius:999px; background:#E0954D;"></div>
+      <div style="width:26px; height:26px; border-radius:999px; background:#E0C34D;"></div>
+      <div style="width:26px; height:26px; border-radius:999px; background:#7FB37F;"></div>
+      <div style="width:26px; height:26px; border-radius:999px; background:#6699CC; box-shadow:0 0 0 3px var(--bg-base), 0 0 0 5px #6699CC;"></div>
+      <div style="width:26px; height:26px; border-radius:999px; background:#9B7FBF;"></div>
+    </div>
+  </div>
+
+  <!-- Toolbar -->
+  <div style="display:flex; align-items:center; gap:4px; padding:10px 8px 26px 8px; background:var(--bg-surface); border-top:1px solid var(--grid-line);">
+    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:5px; padding:8px 4px; border-radius:14px; background:var(--accent);">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="var(--text-oninverse)" stroke="none"><rect x="4" y="4" width="16" height="16" rx="3"></rect></svg>
+      <span style="font-size:10px; font-weight:700; color:var(--text-oninverse);">채우기</span>
+    </div>
+    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:5px; padding:8px 4px; border-radius:14px;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"></rect><line x1="4" y1="20" x2="20" y2="4"></line></svg>
+      <span style="font-size:10px; color:var(--text-secondary);">비우기</span>
+    </div>
+    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:5px; padding:8px 4px; border-radius:14px;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 10-10-3-3L5 16l-1 4z"></path></svg>
+      <span style="font-size:10px; color:var(--text-secondary);">표시</span>
+    </div>
+    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:5px; padding:8px 4px; border-radius:14px;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h9a5 5 0 0 1 0 10h-2"></path><path d="M8 6l-4 4 4 4"></path></svg>
+      <span style="font-size:10px; color:var(--text-secondary);">실행취소</span>
+    </div>
+    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:5px; padding:8px 4px; border-radius:14px;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M8 12.5l2.5 2.5L16 9.5"></path></svg>
+      <span style="font-size:10px; color:var(--text-secondary);">완료확인</span>
+    </div>
+  </div>
+
+</div>
+</x-dc>
+<script data-dc-script data-props='{}'>
+class Component extends DCLogic {
+  renderVals() {
+    const pattern = ["10000212", "33111003", "55555432", "58955432", "35675312", "12453102", "01342103", "00110003"];
+    const memo = { "1-2": "#E06666", "4-5": "#6699CC", "6-1": "#7FB37F", "2-5": "#9B7FBF" };
+    const cellFilled = "#2B2A28";
+    const cellEmpty = "#FFFFFF";
+    const clueNormal = "#4A463E";
+    const clueContra = "#C94F4F";
+    const clueFully = "#9AA88F";
+    const cells = [];
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const key = r + "-" + c;
+        const filled = (r + c) % 5 === 0;
+        const isContra = r === 3 && c === 2;
+        const isFully = r === 1 && c === 5;
+        const hasMemo = !filled && !!memo[key];
+        let hasClue = false;
+        let clueText = "";
+        let clueColor = clueNormal;
+        if (!filled && !hasMemo) {
+          if (isContra) {
+            hasClue = true;
+            clueText = pattern[r][c];
+            clueColor = clueContra;
+          } else if (isFully) {
+            hasClue = true;
+            clueText = pattern[r][c];
+            clueColor = clueFully;
+          } else if ((r * 8 + c) % 3 !== 0) {
+            hasClue = true;
+            clueText = pattern[r][c];
+            clueColor = clueNormal;
+          }
+        }
+        cells.push({
+          key: key,
+          bg: filled ? cellFilled : cellEmpty,
+          hasClue: hasClue,
+          clueText: clueText,
+          clueColor: clueColor,
+          hasMemo: hasMemo,
+          memoColor: hasMemo ? memo[key] : "transparent"
+        });
+      }
+    }
+    return { cells: cells };
+  }
+}
+</script>
+</body>
+</html>

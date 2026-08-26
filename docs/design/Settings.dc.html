@@ -1,0 +1,93 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-base: #F7F3EC;
+      --bg-surface: #FFFFFF;
+      --bg-inverse: #2B2A28;
+      --text-primary: #2B2A28;
+      --text-secondary: #7A7568;
+      --text-oninverse: #F7F3EC;
+      --accent: #CC6B49;
+      --grid-line: #E4DECE;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Noto Sans KR', system-ui, sans-serif; }
+    a { color: var(--accent); }
+    a:hover { color: #a8543a; }
+  </style>
+</helmet>
+<div style="width:390px; height:844px; background:var(--bg-base); display:flex; flex-direction:column; overflow:hidden;">
+
+  <div style="display:flex; flex-direction:column; gap:26px; padding:28px 20px 20px 20px; overflow:hidden;">
+
+    <div style="display:flex; align-items:center; gap:14px;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-primary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"></path></svg>
+      <div style="font-size:20px; font-weight:900; color:var(--text-primary);">설정</div>
+    </div>
+
+    <!-- Difficulty presets -->
+    <div style="display:flex; flex-direction:column; gap:12px;">
+      <div style="font-size:14px; font-weight:700; color:var(--text-primary);">난이도 프리셋</div>
+      <div style="display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px;">
+        <div style="display:flex; flex-direction:column; gap:3px; padding:14px; border-radius:16px; background:var(--bg-surface); border:1px solid var(--grid-line);">
+          <div style="font-size:14px; font-weight:700; color:var(--text-primary);">쉬움</div>
+          <div style="font-size:11px; color:var(--text-secondary);">6×6 · 여유로운 클루</div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:3px; padding:14px; border-radius:16px; background:var(--accent);">
+          <div style="font-size:14px; font-weight:700; color:var(--text-oninverse);">보통</div>
+          <div style="font-size:11px; color:var(--text-oninverse); opacity:0.8;">8×8 · 표준</div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:3px; padding:14px; border-radius:16px; background:var(--bg-surface); border:1px solid var(--grid-line);">
+          <div style="font-size:14px; font-weight:700; color:var(--text-primary);">어려움</div>
+          <div style="font-size:11px; color:var(--text-secondary);">12×12 · 도전적</div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:3px; padding:14px; border-radius:16px; background:var(--bg-surface); border:1px solid var(--grid-line);">
+          <div style="font-size:14px; font-weight:700; color:var(--text-primary);">커스텀</div>
+          <div style="font-size:11px; color:var(--text-secondary);">직접 설정</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Challenge mode toggle -->
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px; border-radius:16px; background:var(--bg-surface);">
+      <div style="display:flex; flex-direction:column; gap:4px;">
+        <div style="font-size:13px; font-weight:700; color:var(--text-primary);">도전 모드</div>
+        <div style="font-size:11px; color:var(--text-secondary); max-width:220px;">오답 표시 + 실수 5회 제한. 데일리 퍼즐은 항상 도전 모드로 진행됩니다.</div>
+      </div>
+      <div style="flex-shrink:0; width:44px; height:26px; border-radius:999px; background:var(--accent); display:flex; align-items:center; justify-content:flex-end; padding:0 4px;">
+        <div style="width:18px; height:18px; border-radius:999px; background:var(--text-oninverse);"></div>
+      </div>
+    </div>
+
+    <!-- Theme -->
+    <div style="display:flex; flex-direction:column; gap:12px;">
+      <div style="font-size:14px; font-weight:700; color:var(--text-primary);">테마</div>
+      <div style="display:flex; gap:10px;">
+        <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px; border-radius:16px; background:var(--bg-surface); border:2px solid var(--accent);">
+          <div style="width:60px; height:36px; border-radius:8px; background:#F7F3EC; border:1px solid var(--grid-line);"></div>
+          <div style="font-size:12px; font-weight:700; color:var(--text-primary);">라이트</div>
+        </div>
+        <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px; border-radius:16px; background:var(--bg-surface);">
+          <div style="width:60px; height:36px; border-radius:8px; background:#2B2A28;"></div>
+          <div style="font-size:12px; font-weight:700; color:var(--text-primary);">다크</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>
