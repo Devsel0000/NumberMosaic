@@ -19,13 +19,19 @@ extends RefCounted
 # 숨겨진 클루 중 일부를 무작위로 다시 노출해 목표 density 비율에 맞춘다
 # (클루를 더 보여주는 것은 유일해를 절대 깨지 않으므로 안전함).
 #
-# TODO: 위 1~4단계와 density 재노출 단계를 실제로 구현하고, PuzzleSolver를 이용해
-# 재시도 루프(+최대 재시도 횟수)를 추가할 것. 20x20 기준 2초 이내 목표(비기능 요구사항).
+# TODO: density 재노출 단계(hide_clues 대체안)를 구현할 것 — 지금은 모든 클루를
+# 항상 노출하므로(clues_shown 전부 true) FR-04의 "단서 밀도"가 실제로는 반영되지
+# 않는다. PuzzleGenerator.gd 상단 주석의 재현 아이디어 참고.
 #
-# "자명한 클루" 최소 개수 보장: 원본(mosaic.c)의 start_point_check()는 클루만으로
-# 추론 없이 바로 확정되는 칸(이웃 전부 검정 = 중앙 9/모서리 6/꼭짓점 4, 또는 이웃
-# 전부 흰색 = 0)이 그리드에 최소 1개는 있는지만 확인한다. 여기서는 사용자가 시작
-# 지점을 여러 곳에서 잡을 수 있도록 최소 개수를 그보다 넉넉하게 요구한다.
+# 채택 조건 (둘 다 만족해야 함):
+#  1. "자명한 클루" 최소 개수: 원본(mosaic.c)의 start_point_check()는 클루만으로
+#     추론 없이 바로 확정되는 칸(이웃 전부 검정 = 중앙 9/모서리 6/꼭짓점 4, 또는
+#     이웃 전부 흰색 = 0)이 최소 1개는 있는지만 확인한다. 여기서는 플레이어가
+#     시작 지점을 여러 곳에서 잡을 수 있도록 그보다 넉넉하게 요구한다.
+#  2. PuzzleSolver.solve()로 실제 검증: 노출된 클루만으로 추측 없이 보드 전체를
+#     끝까지 확정할 수 있어야 한다. 조건 1은 이 solver가 애초에 첫 수를 둘 수
+#     있는지(부트스트랩 가능 여부)를 빠르게 걸러내는 저비용 사전 필터일 뿐이고,
+#     실제 정답 여부는 항상 이 solver가 최종 판정한다.
 const MIN_TRIVIAL_CLUES := 2
 const MAX_GENERATION_ATTEMPTS := 200
 
@@ -34,12 +40,21 @@ static func generate(seed_value: int, size: int, density: float) -> PuzzleModel:
 	rng.seed = seed_value
 
 	var model := PuzzleModel.new(size, seed_value, density)
+	model.clues_shown = _all_clues_shown(size)
+
+	var solved := false
 	for _attempt in MAX_GENERATION_ATTEMPTS:
 		model.solution = _generate_random_solution(rng, size, density)
 		model.clues = _compute_clues(model.solution, size)
-		if _count_trivial_clues(model.clues, size) >= MIN_TRIVIAL_CLUES:
+		if _count_trivial_clues(model.clues, size) < MIN_TRIVIAL_CLUES:
+			continue
+		if PuzzleSolver.solve(model).solved:
+			solved = true
 			break
-	model.clues_shown = _all_clues_shown(size)
+
+	if not solved:
+		push_warning("PuzzleGenerator: %d번 시도해도 논리만으로 풀리는 퍼즐을 찾지 못했습니다 (size=%d, density=%.2f). 마지막 시도로 대체합니다." % [MAX_GENERATION_ATTEMPTS, size, density])
+
 	model.cell_states = _empty_cell_states(size)
 	model.memo_colors = _empty_memo_colors(size)
 	return model

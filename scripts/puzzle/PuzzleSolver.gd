@@ -1,19 +1,77 @@
 class_name PuzzleSolver
 extends RefCounted
 
-# 원본(mosaic.c solve_check) 방식: 추측/백트래킹 없는 순수 제약 전파(constraint
-# propagation) 반복 루프.
-#   - "노출된" 클루 셀들을 모아 순서를 섞고(순서 의존성 방지), 각 클루에 대해
-#     solve_cell()로 "이 클루 주변 3x3에서 확정 가능한 셀이 있는가"를 추론한다.
-#     (예: 클루=0이면 이웃 전부 흰색 확정, 클루=이웃 미확정 칸 수와 같으면 전부 검정 확정,
-#     이미 확정된 이웃 수를 빼서 남은 미확정 칸에 대해 추가로 확정 가능한지 판단)
-#   - 한 바퀴 돌며 하나라도 새로 확정되면(made_progress) 다시 처음부터 반복.
-#   - 더 이상 진전이 없으면 종료하고, 보드 전체가 확정됐는지 검사한다.
-# 이 solver가 보드를 끝까지 채우지 못하면 "유일해가 아니거나 사람이 풀기엔 모호한
-# 퍼즐"로 간주해 PuzzleGenerator가 처음부터 재생성한다.
+enum SolveState { UNKNOWN, WHITE, BLACK }
+
+# 원본(mosaic.c solve_check) 방식: 추측/백트래킹 없는 순수 제약 전파.
 #
-# TODO: solve_cell(단일 클루 기준 국소 추론) + 위 반복 루프를 실제 구현.
-# 반환값은 (풀렸는지 여부, 추론된 solution 격자)를 함께 주는 편이
-# PuzzleGenerator의 hide_clues 단계에서 재사용하기 좋다.
-static func has_unique_solution(_model: PuzzleModel) -> bool:
+# 노출된 클루 셀들을 반복해서 훑으며, 각 클루의 3x3 이웃(자기 자신 포함) 중
+# "이미 검정으로 확정된 개수"와 "아직 미정인 칸들"을 클루 숫자와 비교한다.
+#   - 확정된 검정 개수 == 클루  →  남은 미정 칸은 전부 흰색으로 확정
+#   - 확정된 검정 개수 + 미정 칸 수 == 클루  →  남은 미정 칸은 전부 검정으로 확정
+# 한 바퀴(모든 클루 셀 순회) 동안 하나라도 새로 확정되면 처음부터 다시 반복하고,
+# 더 이상 진전이 없으면 멈춘다. 이 방식만으로 보드 전체 칸이 확정되면 "추측 없이
+# 논리만으로 풀 수 있는" 퍼즐이라는 뜻이다 — 각 확정은 그 순간 유일하게 가능한
+# 값이었으므로, 끝까지 전부 확정됐다면 그 해는 유일해이기도 하다.
+#
+# clues_shown이 false인 칸의 클루는 (플레이어에게 보이지 않으므로) 사용하지 않는다.
+static func solve(model: PuzzleModel) -> Dictionary:
+	var size := model.size
+	var state := _initial_state(size)
+	var made_progress := true
+	while made_progress:
+		made_progress = false
+		for y in size:
+			for x in size:
+				if model.clues_shown[y][x] and _apply_clue(model, state, x, y):
+					made_progress = true
+	return {
+		"solved": _is_fully_determined(state, size),
+		"state": state,
+	}
+
+static func _initial_state(size: int) -> Array:
+	var state := []
+	for _y in size:
+		var row := []
+		for _x in size:
+			row.append(SolveState.UNKNOWN)
+		state.append(row)
+	return state
+
+# (cx, cy) 클루로 새로 확정할 수 있는 이웃 칸이 있으면 확정하고 true를 반환한다.
+static func _apply_clue(model: PuzzleModel, state: Array, cx: int, cy: int) -> bool:
+	var clue: int = model.clues[cy][cx]
+	var unknown_cells: Array[Vector2i] = []
+	var known_black := 0
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var nx := cx + dx
+			var ny := cy + dy
+			if nx < 0 or nx >= model.size or ny < 0 or ny >= model.size:
+				continue
+			match state[ny][nx]:
+				SolveState.BLACK:
+					known_black += 1
+				SolveState.UNKNOWN:
+					unknown_cells.append(Vector2i(nx, ny))
+
+	if unknown_cells.is_empty():
+		return false
+
+	if known_black == clue:
+		for cell in unknown_cells:
+			state[cell.y][cell.x] = SolveState.WHITE
+		return true
+	if known_black + unknown_cells.size() == clue:
+		for cell in unknown_cells:
+			state[cell.y][cell.x] = SolveState.BLACK
+		return true
 	return false
+
+static func _is_fully_determined(state: Array, size: int) -> bool:
+	for y in size:
+		for x in size:
+			if state[y][x] == SolveState.UNKNOWN:
+				return false
+	return true
