@@ -1,0 +1,126 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-base: #F7F3EC;
+      --bg-surface: #FFFFFF;
+      --bg-inverse: #2B2A28;
+      --text-primary: #2B2A28;
+      --text-secondary: #7A7568;
+      --text-oninverse: #F7F3EC;
+      --accent: #CC6B49;
+      --danger: #C94F4F;
+      --grid-line: #E4DECE;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Noto Sans KR', system-ui, sans-serif; }
+    a { color: var(--accent); }
+    a:hover { color: #a8543a; }
+  </style>
+</helmet>
+<div style="width:390px; height:844px; background:var(--bg-base); display:flex; flex-direction:column; overflow:hidden;">
+
+  <div style="display:flex; flex-direction:column; gap:22px; padding:28px 20px 20px 20px; overflow:hidden; flex:1 1 auto;">
+
+    <div style="font-size:22px; font-weight:900; color:var(--text-primary); letter-spacing:-0.3px;">꾸미기</div>
+
+    <div style="display:flex; flex-direction:column; gap:10px;">
+
+      <!-- 배경 -->
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px; border-radius:18px; background:var(--bg-surface);">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <div style="width:32px; height:32px; border-radius:999px; background:#F7F3EC; border:1px solid var(--grid-line); flex-shrink:0;"></div>
+          <div style="display:flex; flex-direction:column; gap:2px;">
+            <div style="font-size:14px; font-weight:700; color:var(--text-primary);">배경</div>
+            <div style="font-size:11px; color:var(--text-secondary);">베이직 아이보리</div>
+          </div>
+        </div>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg>
+      </div>
+
+      <!-- 채우기색 -->
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px; border-radius:18px; background:var(--bg-surface);">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <div style="width:32px; height:32px; border-radius:999px; background:#2B2A28; flex-shrink:0;"></div>
+          <div style="display:flex; flex-direction:column; gap:2px;">
+            <div style="font-size:14px; font-weight:700; color:var(--text-primary);">채우기색</div>
+            <div style="font-size:11px; color:var(--text-secondary);">베이직 블랙</div>
+          </div>
+        </div>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg>
+      </div>
+
+      <!-- 비우기색 -->
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px; border-radius:18px; background:var(--bg-surface);">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <div style="width:32px; height:32px; border-radius:999px; background:#FFFFFF; border:1px solid var(--grid-line); flex-shrink:0;"></div>
+          <div style="display:flex; flex-direction:column; gap:2px;">
+            <div style="font-size:14px; font-weight:700; color:var(--text-primary);">비우기색</div>
+            <div style="font-size:11px; color:var(--text-secondary);">베이직 화이트</div>
+          </div>
+        </div>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg>
+      </div>
+
+      <!-- 폰트 -->
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px; border-radius:18px; background:var(--bg-surface);">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <div style="width:44px; height:32px; border-radius:10px; background:var(--bg-base); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+            <span style="font-size:14px; font-weight:700; color:var(--text-primary);">가나다</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:2px;">
+            <div style="font-size:14px; font-weight:700; color:var(--text-primary);">폰트</div>
+            <div style="font-size:11px; color:var(--text-secondary);">Noto Sans KR</div>
+          </div>
+        </div>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg>
+      </div>
+
+      <!-- 배경음악 -->
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px; border-radius:18px; background:var(--bg-surface);">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <div style="width:32px; height:32px; border-radius:999px; background:var(--bg-base); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--text-primary)" stroke="none"><path d="M8 5v14l11-7z"></path></svg>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:2px;">
+            <div style="font-size:14px; font-weight:700; color:var(--text-primary);">배경음악</div>
+            <div style="font-size:11px; color:var(--text-secondary);">잔잔한 로파이</div>
+          </div>
+        </div>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg>
+      </div>
+
+    </div>
+
+  </div>
+
+  <!-- Tab bar -->
+  <div style="display:flex; align-items:center; padding:10px 12px 26px 12px; background:var(--bg-surface); border-top:1px solid var(--grid-line);">
+    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:4px;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"></path><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"></path></svg>
+      <div style="font-size:11px; font-weight:700; color:var(--accent);">꾸미기</div>
+    </div>
+    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:4px;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"></path><path d="M5 10v10h5v-6h4v6h5V10"></path></svg>
+      <div style="font-size:11px; color:var(--text-secondary);">홈</div>
+    </div>
+    <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:4px;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"></line><circle cx="15" cy="7" r="2"></circle><line x1="4" y1="14" x2="20" y2="14"></line><circle cx="9" cy="14" r="2"></circle><line x1="4" y1="21" x2="20" y2="21"></line><circle cx="13" cy="21" r="2"></circle></svg>
+      <div style="font-size:11px; color:var(--text-secondary);">설정</div>
+    </div>
+  </div>
+
+</div>
+</x-dc>
+</body>
+</html>

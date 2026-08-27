@@ -56,3 +56,13 @@ SOFTWARE.
 ## Godot Engine
 
 - https://godotengine.org/license (MIT License)
+
+## 배경음악 (assets/sounds/bgm.mp3)
+
+- 출처: Classicals.de (https://www.classicals.de) — The Musopen Kickstarter
+  Project가 녹음·제작해 퍼블릭 도메인으로 공개한 클래식 음원
+- 라이선스: Creative Commons Public Domain Mark 1.0 Universal
+  (https://creativecommons.org/publicdomain/mark/1.0/) — 저작권 제약 없음,
+  상업적 이용 포함 자유롭게 복제·수정·배포·공연 가능
+- 법적 의무는 아니지만 배포자가 크레딧 표기를 요청함: "www.classicals.de"
+- 원본 라이선스 파일: `assets/sounds/Classicals.de - Licensing Information - CC PDM 1.0 - MO.rtf`

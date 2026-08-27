@@ -1,0 +1,195 @@
+class_name UIKit
+extends RefCounted
+
+# 목업 카드/버튼 스타일(둥근 모서리 StyleBoxFlat)을 코드로 만들 때 반복되는 부분을
+# 모아둔 헬퍼. game.gd가 이미 하던 "Button + StyleBoxFlat override" 패턴을 화면
+# 전체로 재사용하기 위한 것.
+
+static func panel_style(bg: Color, radius: int = 16, border_color: Color = Color(0, 0, 0, 0), border_width: int = 0) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = bg
+	style.set_corner_radius_all(radius)
+	if border_width > 0:
+		style.set_border_width_all(border_width)
+		style.border_color = border_color
+	return style
+
+static func apply_flat_button(button: Button, bg: Color, font_color: Color, radius: int = 16, border_color: Color = Color(0, 0, 0, 0), border_width: int = 0) -> void:
+	var style := panel_style(bg, radius, border_color, border_width)
+	# "hover_pressed"가 빠지면 이미 선택된(toggle pressed) 버튼에 마우스를 올렸을 때
+	# 엔진 기본 테마의 스타일이 잠깐 비쳐 보인다(데스크톱 마우스에서만 눈에 띔).
+	for style_key in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+		button.add_theme_stylebox_override(style_key, style)
+	for color_key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
+		button.add_theme_color_override(color_key, font_color)
+
+static func styled_label(text: String, color: Color, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_font_size_override("font_size", font_size)
+	return label
+
+# 화살표/연필/x 같은 "아이콘 대용 글자"는 사용자가 고른 커스텀 폰트(꾸미기)에
+# 없는 경우가 많아서(예: 세리프/필기체 폰트엔 ▸▾✎✕ 글리프가 아예 없음) 빈
+# 네모(tofu)로 깨진다. 이 글자들을 쓰는 Control은 항상 엔진 기본 폰트로
+# 고정해서, 사용자가 어떤 폰트를 고르든 아이콘만큼은 깨지지 않게 한다.
+static func pin_default_font(control: Control) -> void:
+	control.add_theme_font_override("font", ThemeDB.fallback_font)
+
+static func spacer(min_height: float = 0.0, min_width: float = 0.0) -> Control:
+	var control := Control.new()
+	control.custom_minimum_size = Vector2(min_width, min_height)
+	control.size_flags_vertical = Control.SIZE_EXPAND_FILL if min_height == 0.0 else 0
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL if min_width == 0.0 else 0
+	return control
+
+# 상점/꾸미기 화면이 같이 쓰는 "카테고리 이름 + 가로 스크롤 스와치 + 구분선" 한
+# 묶음. on_select(preset_id: String)는 스와치를 탭했을 때 호출된다.
+static func build_swatch_category(colors: Dictionary, title: String, presets: Array, current_id: String, on_select: Callable, swatch_size: int = 44) -> VBoxContainer:
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation", 10)
+
+	block.add_child(styled_label(title, colors.text_primary, 14))
+
+	var scroll := ScrollContainer.new()
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, swatch_size + 4)
+	block.add_child(scroll)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	scroll.add_child(row)
+	for preset in presets:
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(swatch_size, swatch_size)
+		button.focus_mode = Control.FOCUS_NONE
+		button.tooltip_text = preset["name"]
+		var selected: bool = preset["id"] == current_id
+		apply_flat_button(button, Color(preset["color"]), Color(0, 0, 0, 0), 999, colors.accent if selected else colors.grid_line, 2 if selected else 1)
+		button.pressed.connect(on_select.bind(preset["id"]))
+		row.add_child(button)
+
+	var divider := ColorRect.new()
+	divider.color = colors.grid_line
+	divider.custom_minimum_size = Vector2(0, 1)
+	block.add_child(divider)
+	block.add_child(spacer(14))
+	return block
+
+# 메인/설정/꾸미기/상점이 전부 같이 쓰는 하단 탭바(꾸미기/홈/설정). active_tab은
+# "customize"/"home"/"settings" 중 하나 — 상점처럼 탭에 없는 화면은 자기가
+# 속한 흐름(꾸미기)을 active로 표시한다. 각 on_* 콜백은 Callable()(무효)이면
+# 그 탭은 눌러도 아무 일 없다(자기 자신 탭).
+static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_customize: Callable, on_home: Callable, on_settings: Callable) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var style := panel_style(colors.bg_surface, 0)
+	style.border_width_top = 1
+	style.border_color = colors.grid_line
+	panel.add_theme_stylebox_override("panel", style)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 22)
+	panel.add_child(margin)
+
+	var row := HBoxContainer.new()
+	margin.add_child(row)
+	row.add_child(_build_tab_item(colors, "꾸미기", active_tab == "customize", on_customize))
+	row.add_child(_build_tab_item(colors, "홈", active_tab == "home", on_home))
+	row.add_child(_build_tab_item(colors, "설정", active_tab == "settings", on_settings))
+
+	return panel
+
+static func _build_tab_item(colors: Dictionary, label_text: String, active: bool, callback: Callable) -> Button:
+	var button := Button.new()
+	button.text = label_text
+	button.flat = true
+	button.focus_mode = Control.FOCUS_NONE
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var color: Color = colors.accent if active else colors.text_secondary
+	for color_key in ["font_color", "font_hover_color", "font_pressed_color"]:
+		button.add_theme_color_override(color_key, color)
+	if callback.is_valid():
+		button.pressed.connect(callback)
+	return button
+
+static func _load_preset_font(preset: Dictionary) -> Font:
+	var file: String = preset["file"]
+	if file == "":
+		return null
+	var path := "res://assets/fonts/%s" % file
+	if not ResourceLoader.exists(path):
+		return null
+	return load(path)
+
+# build_swatch_category와 같은 뼈대(제목 + 가로 스크롤 + 구분선)인데, 스와치가
+# 색상 원이 아니라 "가나다" 글자 미리보기 사각형인 버전(폰트 선택용).
+static func build_font_category(colors: Dictionary, title: String, presets: Array, current_id: String, on_select: Callable) -> VBoxContainer:
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation", 10)
+	block.add_child(styled_label(title, colors.text_primary, 14))
+
+	var scroll := ScrollContainer.new()
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 52)
+	block.add_child(scroll)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	scroll.add_child(row)
+	for preset in presets:
+		var selected: bool = preset["id"] == current_id
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(66, 48)
+		button.focus_mode = Control.FOCUS_NONE
+		button.text = "가나다"
+		button.tooltip_text = preset["name"]
+		apply_flat_button(button, colors.bg_surface, colors.text_primary, 12, colors.accent if selected else colors.grid_line, 2 if selected else 1)
+		# 스와치마다 실제 그 폰트로 미리보기를 그려야 의미가 있다 — 안 그러면
+		# 전부 지금 적용 중인 폰트로만 보여서 뭘 고르는지 알 수 없다. 파일이
+		# 있을 때만 오버라이드하고, 없으면(예: "기본") 엔진 기본 폰트 그대로.
+		var font := _load_preset_font(preset)
+		if font != null:
+			button.add_theme_font_override("font", font)
+		button.pressed.connect(on_select.bind(preset["id"]))
+		row.add_child(button)
+
+	var divider := ColorRect.new()
+	divider.color = colors.grid_line
+	divider.custom_minimum_size = Vector2(0, 1)
+	block.add_child(divider)
+	block.add_child(spacer(14))
+	return block
+
+# build_swatch_category와 같은 뼈대인데, 스와치가 재생 아이콘이 있는 원형인
+# 버전(배경음악 선택용). "끄기" 항목은 ✕ 아이콘으로 구분한다.
+static func build_bgm_category(colors: Dictionary, title: String, presets: Array, current_id: String, on_select: Callable) -> VBoxContainer:
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation", 10)
+	block.add_child(styled_label(title, colors.text_primary, 14))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	block.add_child(row)
+	for preset in presets:
+		var selected: bool = preset["id"] == current_id
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(44, 44)
+		button.focus_mode = Control.FOCUS_NONE
+		button.text = "✕" if preset["id"] == "none" else "▶"
+		button.tooltip_text = preset["name"]
+		apply_flat_button(button, colors.bg_surface, colors.text_primary, 999, colors.accent if selected else colors.grid_line, 2 if selected else 1)
+		pin_default_font(button)
+		button.pressed.connect(on_select.bind(preset["id"]))
+		row.add_child(button)
+
+	var divider := ColorRect.new()
+	divider.color = colors.grid_line
+	divider.custom_minimum_size = Vector2(0, 1)
+	block.add_child(divider)
+	block.add_child(spacer(14))
+	return block
+
