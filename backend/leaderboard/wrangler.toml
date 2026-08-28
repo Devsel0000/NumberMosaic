@@ -1,0 +1,10 @@
+name = "mosaic-leaderboard"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+# `npx wrangler d1 create mosaic-leaderboard` 실행 후 나오는 database_id를 아래에
+# 채워넣는다. 이 값이 비어있으면 배포가 실패한다.
+[[d1_databases]]
+binding = "mosaic_leaderboard"
+database_name = "mosaic-leaderboard"
+database_id = "d0ded4b3-a277-4494-947b-94943ca2a53f"

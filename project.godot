@@ -10,7 +10,7 @@ config_version=5
 
 [application]
 
-config/name="Mosaic Challenge"
+config/name="데일리모자이크"
 config/description="무한 생성 모자이크 퍼즐 게임 (Simon Tatham's Portable Puzzle Collection의 Mosaic 규칙 기반, MIT License)"
 run/main_scene="res://scenes/Splash.tscn"
 config/features=PackedStringArray("4.5", "Mobile")
@@ -23,6 +23,10 @@ SettingsManager="*res://scripts/autoload/SettingsManager.gd"
 SaveManager="*res://scripts/autoload/SaveManager.gd"
 StatsManager="*res://scripts/autoload/StatsManager.gd"
 MusicManager="*res://scripts/autoload/MusicManager.gd"
+LeaderboardClient="*res://scripts/autoload/LeaderboardClient.gd"
+IAPManager="*res://scripts/autoload/IAPManager.gd"
+ShopClient="*res://scripts/autoload/ShopClient.gd"
+AdManager="*res://scripts/autoload/AdManager.gd"
 
 [display]
 

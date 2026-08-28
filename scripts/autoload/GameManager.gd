@@ -32,10 +32,35 @@ func start_new_game(grid_size: int, clue_reveal_ratio: float, mode: GameMode, di
 	var actual_seed := seed_value if seed_value != -1 else randi()
 	current_puzzle = PuzzleGenerator.generate(actual_seed, grid_size, clue_reveal_ratio)
 
+
+# 데일리 퍼즐은 전 세계가 같은 판을 풀어야 리더보드 비교가 의미 있어서, 사용자
+# 개인 난이도 설정과 무관하게 요일로 난이도를 고정한다: 월~목=보통, 금~일=어려움.
+# (예전엔 SettingsManager.difficulty를 그대로 써서, 시드는 같아도 그리드
+# 크기·클루 비율이 사람마다 달라 사실상 다른 퍼즐이었다 — 리더보드 비교 자체가
+# 무의미했던 버그.) Time.get_date_dict_from_system()의 weekday는 0=일요일.
+static func daily_difficulty_for_weekday(weekday: int) -> SettingsManager.Difficulty:
+	match weekday:
+		1, 2, 3, 4:
+			return SettingsManager.Difficulty.NORMAL
+		_:
+			return SettingsManager.Difficulty.HARD
+
+# 메인 화면 카드가 퍼즐을 시작하지 않고도 "오늘은 몇x몇인지" 미리 보여줄 때 쓴다.
+static func today_daily_preset() -> Dictionary:
+	var weekday: int = Time.get_date_dict_from_system(true).weekday
+	var difficulty := daily_difficulty_for_weekday(weekday)
+	var preset: Dictionary = SettingsManager.PRESETS[difficulty]
+	return {
+		"difficulty": difficulty,
+		"grid_size": preset["grid_size"],
+		"clue_reveal_ratio": preset["clue_reveal_ratio"],
+	}
+
 func start_daily_puzzle() -> void:
 	is_daily_puzzle = true
+	var daily := today_daily_preset()
 	var today_seed := _seed_from_date()
-	start_new_game(SettingsManager.grid_size, SettingsManager.clue_reveal_ratio, GameMode.CHALLENGE, SettingsManager.difficulty, today_seed)
+	start_new_game(daily["grid_size"], daily["clue_reveal_ratio"], GameMode.CHALLENGE, daily["difficulty"], today_seed)
 
 func set_cell_state(x: int, y: int, state: CellState, memo_color: int = -1) -> void:
 	if current_puzzle == null:

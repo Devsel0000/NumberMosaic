@@ -7,6 +7,12 @@ extends Control
 const GAME_SCENE := "res://scenes/Game.tscn"
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const BUTTON_DELAY_SECONDS := 1.0
+const TOAST_SECONDS := 1.6
+# "광고 보고 이어하기" 성공 시 되돌려줄 실수 횟수(도전 모드 제한 5회 중 3회 —
+# pricing.xlsx "정오 3/5 상태로 되살리기" 기준). 새 퍼즐이 아니라 방금 실패한
+# 판 그대로(GameManager.current_puzzle) 이어가되, 실수만 완전히 0으로 돌려주면
+# 너무 관대해서 2번의 기회만 더 준다.
+const CONTINUE_MISTAKE_COUNT := 3
 
 const DIFFICULTY_LABELS := {
 	SettingsManager.Difficulty.EASY: "쉬움",
@@ -19,12 +25,15 @@ var _colors: Dictionary
 var _background: ColorRect
 var _card: PanelContainer
 var _stagger_items: Array = []
+var _watch_ad_button: Button
 var _retry_button: Button
 var _give_up_button: Button
-var _button_row: HBoxContainer
+var _button_col: VBoxContainer
 
 func _ready() -> void:
 	_colors = Palette.current()
+	AdManager.ad_watch_finished.connect(_on_ad_watch_finished)
+	AdManager.ad_watch_failed.connect(_on_ad_watch_failed)
 	_build_ui()
 	call_deferred("_play_intro")
 
@@ -80,12 +89,26 @@ func _build_ui() -> void:
 	vbox.add_child(time_row)
 	_stagger_items.append(time_row)
 
+	var button_col := VBoxContainer.new()
+	button_col.add_theme_constant_override("separation", 10)
+
+	# "광고 보고 이어하기"가 주된 선택지라 강조색으로 위에 크게, 재시도/포기하기는
+	# 보조 선택지로 아래 한 줄에 나란히.
+	_watch_ad_button = Button.new()
+	_watch_ad_button.text = "광고 보고 이어하기"
+	_watch_ad_button.custom_minimum_size = Vector2(0, 48)
+	_watch_ad_button.focus_mode = Control.FOCUS_NONE
+	_watch_ad_button.disabled = true
+	UIKit.apply_flat_button(_watch_ad_button, _colors.accent, _colors.text_oninverse, 999)
+	_watch_ad_button.pressed.connect(_on_watch_ad_pressed)
+	button_col.add_child(_watch_ad_button)
+
 	var button_row := HBoxContainer.new()
 	button_row.add_theme_constant_override("separation", 10)
 
 	_give_up_button = Button.new()
 	_give_up_button.text = "포기하기"
-	_give_up_button.custom_minimum_size = Vector2(0, 48)
+	_give_up_button.custom_minimum_size = Vector2(0, 44)
 	_give_up_button.focus_mode = Control.FOCUS_NONE
 	_give_up_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_give_up_button.disabled = true
@@ -95,17 +118,19 @@ func _build_ui() -> void:
 
 	_retry_button = Button.new()
 	_retry_button.text = "재시도"
-	_retry_button.custom_minimum_size = Vector2(0, 48)
+	_retry_button.custom_minimum_size = Vector2(0, 44)
 	_retry_button.focus_mode = Control.FOCUS_NONE
 	_retry_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_retry_button.disabled = true
-	UIKit.apply_flat_button(_retry_button, _colors.accent, _colors.text_oninverse, 999)
+	UIKit.apply_flat_button(_retry_button, _colors.bg_base, _colors.text_primary, 999, _colors.grid_line, 1)
 	_retry_button.pressed.connect(_on_retry_pressed)
 	button_row.add_child(_retry_button)
 
-	button_row.modulate.a = 0.0
-	vbox.add_child(button_row)
-	_button_row = button_row
+	button_col.add_child(button_row)
+
+	button_col.modulate.a = 0.0
+	vbox.add_child(button_col)
+	_button_col = button_col
 
 func _build_stat_row(label_text: String, value_text: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -150,19 +175,61 @@ func _play_intro() -> void:
 	var button_tween := create_tween()
 	button_tween.tween_interval(BUTTON_DELAY_SECONDS)
 	button_tween.tween_callback(func() -> void:
+		_watch_ad_button.disabled = false
 		_retry_button.disabled = false
 		_give_up_button.disabled = false
 	)
-	button_tween.tween_property(_button_row, "modulate:a", 1.0, 0.3)
+	button_tween.tween_property(_button_col, "modulate:a", 1.0, 0.3)
 
 func _on_retry_pressed() -> void:
+	var difficulty := GameManager.current_difficulty
 	GameManager.start_new_game(
 		GameManager.current_puzzle.size,
 		GameManager.current_puzzle.clue_reveal_ratio,
 		GameManager.current_mode,
-		GameManager.current_difficulty
+		difficulty
 	)
+	AdManager.add_ad_count_for_difficulty(difficulty)
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 func _on_give_up_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
+
+# 새 퍼즐이 아니라 방금 실패한 판(GameManager.current_puzzle)을 그대로 이어간다
+# — game.gd의 _ready()는 current_puzzle이 이미 있으면 새로 만들지 않고 그대로
+# 이어서 그리므로, 여기선 실수 횟수만 되돌리고 씬만 다시 불러오면 된다.
+func _on_watch_ad_pressed() -> void:
+	_watch_ad_button.disabled = true
+	AdManager.add_ad_count(30)
+	AdManager.show_rewarded_ad()
+
+func _on_ad_watch_finished() -> void:
+	GameManager.mistake_count = CONTINUE_MISTAKE_COUNT
+	get_tree().change_scene_to_file(GAME_SCENE)
+
+func _on_ad_watch_failed(_reason: String) -> void:
+	_watch_ad_button.disabled = false
+	_show_toast("광고 기능은 아직 준비 중이에요.")
+
+func _show_toast(text: String) -> void:
+	var toast := PanelContainer.new()
+	toast.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_inverse, 999))
+	toast.anchor_left = 0.5
+	toast.anchor_right = 0.5
+	toast.anchor_top = 1.0
+	toast.anchor_bottom = 1.0
+	toast.offset_top = -90
+	toast.offset_bottom = -40
+	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		margin.add_theme_constant_override(side, 16)
+	for side in ["margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 10)
+	toast.add_child(margin)
+	margin.add_child(UIKit.styled_label(text, _colors.text_oninverse, 12))
+	add_child(toast)
+	await get_tree().create_timer(TOAST_SECONDS).timeout
+	if is_instance_valid(toast):
+		toast.queue_free()

@@ -1,0 +1,47 @@
+-- 데일리모자이크 상점 결제 검증/재화 원장 D1 스키마.
+-- 적용: npx wrangler d1 execute mosaic-shop --remote --file=./schema.sql
+
+CREATE TABLE IF NOT EXISTS purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid TEXT NOT NULL,
+  sku TEXT NOT NULL,
+  purchase_token TEXT NOT NULL,
+  verified_at INTEGER NOT NULL
+);
+
+-- 같은 purchase_token이 두 번 처리되지 않게(재전송/리플레이로 재화 중복 지급 방지).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_purchases_token ON purchases(purchase_token);
+
+CREATE TABLE IF NOT EXISTS pix_balances (
+  uid TEXT PRIMARY KEY,
+  balance INTEGER NOT NULL DEFAULT 0
+);
+
+-- 일일 보상(데일리 챌린지 완료 / 일반모드 완료) 지급 이력 — 하루 한 종류당
+-- 한 번만 지급하기 위한 dedup. normal_mode는 그날 깬 최고 난이도로 "업그레이드"
+-- 가능하다(쉬움 깨서 2픽 받은 뒤 같은 날 어려움도 깨면 차액 8픽만 추가 지급).
+CREATE TABLE IF NOT EXISTS daily_rewards (
+  uid TEXT NOT NULL,
+  reward_date TEXT NOT NULL,
+  reward_type TEXT NOT NULL, -- 'daily_challenge' | 'normal_mode'
+  tier INTEGER NOT NULL DEFAULT 0, -- normal_mode: 지급 기준이 된 난이도(0=쉬움,1=보통,2=어려움)
+  pix_granted INTEGER NOT NULL,
+  claimed_at INTEGER NOT NULL,
+  PRIMARY KEY (uid, reward_date, reward_type)
+);
+
+-- 광고 시청 보상(AdMob SSV 콜백으로만 지급 — 클라이언트가 직접 요청 못 함).
+-- 하루 최대 지급 횟수 집계용.
+CREATE TABLE IF NOT EXISTS ad_rewards (
+  uid TEXT NOT NULL,
+  reward_date TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (uid, reward_date)
+);
+
+-- 광고 제거(유료, 30일 시한부) 만료 시각. 이미 활성 상태에서 또 사면 만료
+-- 시점부터 30일 연장(구매 시점부터가 아니라).
+CREATE TABLE IF NOT EXISTS ad_removal (
+  uid TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);

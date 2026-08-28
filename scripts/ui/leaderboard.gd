@@ -1,16 +1,87 @@
 extends Control
 
-# main.gd/settings.gd와 같은 방식(코드로 전체 조립)으로 작성.
-# TODO(Q-01): Firebase 등 백엔드 연동 여부 확정 전까지는 데이터가 없는 게 정상.
-# 그냥 빈 화면으로 두면 고장난 것처럼 보여서, 왜 비어있는지 설명하는 안내
-# 화면으로 대체한다.
+# main.gd/settings.gd와 같은 방식(코드로 전체 조립 + 상태 바뀌면 통째로 다시 그림)
+# 으로 작성. LeaderboardClient(backend/leaderboard/README.md)가 백엔드 미배포
+# 상태면 아무 요청도 안 보내므로, 그 경우엔 예전과 같은 "아직 순위가 없어요"
+# 안내로 자연히 대체된다(고장난 것처럼 보이지 않게).
+#
+# 데일리 퍼즐은 요일로 난이도가 고정돼 있어서(GameManager.daily_difficulty_for_weekday
+# — 전 세계가 같은 판을 풀어야 리더보드 비교가 의미 있음) 여기서 난이도를 따로
+# 고를 필요가 없다. 대신 최근 7일 중 어느 날짜를 볼지 탭으로 고른다.
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
+const DATE_TAB_COUNT := 7
+
+const DIFFICULTY_LABELS := {
+	SettingsManager.Difficulty.EASY: "쉬움",
+	SettingsManager.Difficulty.NORMAL: "보통",
+	SettingsManager.Difficulty.HARD: "어려움",
+	SettingsManager.Difficulty.CUSTOM: "커스텀",
+}
+
+enum LoadState { LOADING, LOADED, FAILED, UNCONFIGURED }
 
 var _colors: Dictionary
+var _date_tabs: Array = []
+var _selected_index: int = 0
+var _state: LoadState = LoadState.UNCONFIGURED
+var _result: Dictionary = {}
 
 func _ready() -> void:
 	_colors = Palette.current()
+	_date_tabs = _build_date_tabs()
+	LeaderboardClient.scores_fetched.connect(_on_scores_fetched)
+	LeaderboardClient.fetch_failed.connect(_on_fetch_failed)
+	LeaderboardClient.report_finished.connect(_on_report_finished)
+	_refresh_data()
+
+# 오늘부터 6일 전까지, 날짜별로 그날의 고정 난이도까지 미리 계산해둔다
+# (StatsManager._date_string()과 같은 방식으로 day_offset을 unix time에 적용).
+func _build_date_tabs() -> Array:
+	var tabs := []
+	var today_unix := Time.get_unix_time_from_datetime_dict(Time.get_date_dict_from_system(true))
+	for i in DATE_TAB_COUNT:
+		var d := Time.get_date_dict_from_unix_time(today_unix - i * 86400)
+		var date_str := "%04d%02d%02d" % [d.year, d.month, d.day]
+		var difficulty := GameManager.daily_difficulty_for_weekday(d.weekday)
+		var label: String
+		if i == 0:
+			label = "오늘"
+		elif i == 1:
+			label = "어제"
+		else:
+			label = "%d/%d" % [d.month, d.day]
+		tabs.append({"date": date_str, "difficulty": difficulty, "label": label})
+	return tabs
+
+func _selected_tab() -> Dictionary:
+	return _date_tabs[_selected_index]
+
+func _refresh_data() -> void:
+	if not LeaderboardClient.is_configured():
+		_state = LoadState.UNCONFIGURED
+		_rebuild()
+		return
+	_state = LoadState.LOADING
+	_rebuild()
+	var tab := _selected_tab()
+	LeaderboardClient.fetch_scores(tab["difficulty"], tab["date"])
+
+func _on_scores_fetched(result: Dictionary) -> void:
+	var tab := _selected_tab()
+	if result.get("difficulty", -1) != tab["difficulty"] or String(result.get("date", "")) != tab["date"]:
+		return  # 탭을 빠르게 바꿔서 이전 요청 응답이 늦게 온 경우 — 지금 탭과 안 맞으면 버린다.
+	_result = result
+	_state = LoadState.LOADED
+	_rebuild()
+
+func _on_fetch_failed() -> void:
+	_state = LoadState.FAILED
+	_rebuild()
+
+func _rebuild() -> void:
+	for child in get_children():
+		child.queue_free()
 	_build_ui()
 
 func _build_ui() -> void:
@@ -31,25 +102,21 @@ func _build_ui() -> void:
 	add_child(root)
 
 	root.add_child(_build_top_bar())
+	root.add_child(_build_date_tab_bar())
 
-	var center := CenterContainer.new()
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root.add_child(center)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root.add_child(scroll)
 
-	var vbox := VBoxContainer.new()
-	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 8)
-	center.add_child(vbox)
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		margin.add_theme_constant_override(side, 20)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(margin)
 
-	var title := UIKit.styled_label("아직 순위가 없어요", _colors.text_primary, 15)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(title)
-
-	var desc := UIKit.styled_label("리더보드 서버가 준비되면 여기서 전 세계 기록을 볼 수 있어요.", _colors.text_secondary, 12)
-	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.custom_minimum_size = Vector2(240, 0)
-	vbox.add_child(desc)
+	margin.add_child(_build_content())
 
 func _build_top_bar() -> MarginContainer:
 	var margin := MarginContainer.new()
@@ -76,6 +143,203 @@ func _build_top_bar() -> MarginContainer:
 	row.add_child(UIKit.styled_label("리더보드", _colors.text_primary, 20))
 
 	return margin
+
+func _build_date_tab_bar() -> VBoxContainer:
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation", 6)
+
+	var outer_margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		outer_margin.add_theme_constant_override(side, 20)
+	block.add_child(outer_margin)
+
+	var scroll := ScrollContainer.new()
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 40)
+	outer_margin.add_child(scroll)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	scroll.add_child(row)
+
+	for i in _date_tabs.size():
+		var tab: Dictionary = _date_tabs[i]
+		var active: bool = i == _selected_index
+		var button := Button.new()
+		button.text = tab["label"]
+		button.focus_mode = Control.FOCUS_NONE
+		button.custom_minimum_size = Vector2(52, 36)
+		var bg: Color = _colors.accent if active else _colors.bg_surface
+		var font_color: Color = _colors.text_oninverse if active else _colors.text_secondary
+		UIKit.apply_flat_button(button, bg, font_color, 999, Color(0, 0, 0, 0) if active else _colors.grid_line, 0 if active else 1)
+		button.pressed.connect(_on_date_tab_selected.bind(i))
+		row.add_child(button)
+
+	var subtitle_margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		subtitle_margin.add_theme_constant_override(side, 20)
+	subtitle_margin.add_theme_constant_override("margin_bottom", 10)
+	block.add_child(subtitle_margin)
+
+	var difficulty_label: String = DIFFICULTY_LABELS.get(_selected_tab()["difficulty"], "?")
+	subtitle_margin.add_child(UIKit.styled_label("이 날의 난이도: %s" % difficulty_label, _colors.text_secondary, 11))
+
+	return block
+
+func _build_content() -> Control:
+	match _state:
+		LoadState.LOADING:
+			return _build_message("불러오는 중...", "")
+		LoadState.FAILED:
+			return _build_message("리더보드를 불러오지 못했어요", "네트워크 상태를 확인하고 다시 시도해주세요.")
+		LoadState.UNCONFIGURED:
+			return _build_message("아직 순위가 없어요", "리더보드 서버가 준비되면 여기서 전 세계 기록을 볼 수 있어요.")
+		_:
+			var entries: Array = _result.get("entries", [])
+			if entries.is_empty():
+				return _build_message("아직 기록이 없어요", "오늘의 데일리 퍼즐에 도전해서 첫 기록을 남겨보세요!")
+			return _build_entry_list(entries)
+
+func _build_message(title_text: String, desc_text: String) -> CenterContainer:
+	var center := CenterContainer.new()
+	center.custom_minimum_size = Vector2(0, 320)
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var vbox := VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 8)
+	center.add_child(vbox)
+
+	var title := UIKit.styled_label(title_text, _colors.text_primary, 15)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+
+	if desc_text != "":
+		var desc := UIKit.styled_label(desc_text, _colors.text_secondary, 12)
+		desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.custom_minimum_size = Vector2(240, 0)
+		vbox.add_child(desc)
+
+	return center
+
+func _build_entry_list(entries: Array) -> VBoxContainer:
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+
+	var my_uid: String = SettingsManager.uid
+	var me_in_top := false
+	for entry in entries:
+		var is_me: bool = entry.get("uid", "") == my_uid
+		if is_me:
+			me_in_top = true
+		vbox.add_child(_build_entry_row(entry, is_me))
+
+	var me: Variant = _result.get("me")
+	if me != null and not me_in_top:
+		vbox.add_child(_build_divider())
+		vbox.add_child(_build_entry_row({
+			"rank": me.get("rank", 0),
+			"nickname": SettingsManager.nickname,
+			"elapsed_seconds": me.get("elapsed_seconds", 0.0),
+			"mistake_count": me.get("mistake_count", 0),
+		}, true))
+
+	return vbox
+
+func _build_divider() -> Control:
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(0, 4)
+	return spacer
+
+func _build_entry_row(entry: Dictionary, is_me: bool) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var bg: Color = _colors.accent if is_me else _colors.bg_surface
+	panel.add_theme_stylebox_override("panel", UIKit.panel_style(Color(bg.r, bg.g, bg.b, 0.16 if is_me else 1.0), 16))
+
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		margin.add_theme_constant_override(side, 14)
+	for side in ["margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 10)
+	panel.add_child(margin)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	margin.add_child(row)
+
+	var rank_color: Color = _colors.accent if is_me else _colors.text_secondary
+	var rank_label := UIKit.styled_label("#%d" % int(entry.get("rank", 0)), rank_color, 13)
+	rank_label.custom_minimum_size = Vector2(36, 0)
+	row.add_child(rank_label)
+
+	var name_color: Color = _colors.accent if is_me else _colors.text_primary
+	var nickname_text: String = entry.get("nickname", "")
+	var name_label := UIKit.styled_label(nickname_text, name_color, 14)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.clip_text = true
+	row.add_child(name_label)
+
+	var mistake_count := int(entry.get("mistake_count", 0))
+	if mistake_count > 0:
+		row.add_child(UIKit.styled_label("실수 %d" % mistake_count, _colors.text_secondary, 11))
+
+	row.add_child(UIKit.styled_label(_format_seconds(float(entry.get("elapsed_seconds", 0.0))), name_color, 14))
+
+	# 내 기록엔 신고 버튼이 필요 없다. 자동 필터/조치는 없고 사람이 직접 확인하는
+	# 신고 큐에 쌓이기만 한다(backend/leaderboard/README.md 참고).
+	if not is_me:
+		var report_button := Button.new()
+		report_button.text = "신고"
+		report_button.flat = true
+		report_button.focus_mode = Control.FOCUS_NONE
+		report_button.add_theme_color_override("font_color", _colors.text_secondary)
+		report_button.add_theme_color_override("font_hover_color", _colors.danger)
+		report_button.add_theme_font_size_override("font_size", 11)
+		report_button.pressed.connect(_on_report_pressed.bind(String(entry.get("uid", ""))))
+		row.add_child(report_button)
+
+	return panel
+
+func _format_seconds(seconds: float) -> String:
+	var total := int(seconds)
+	return "%02d:%02d" % [total / 60, total % 60]
+
+func _on_date_tab_selected(index: int) -> void:
+	_selected_index = index
+	_refresh_data()
+
+func _on_report_pressed(target_uid: String) -> void:
+	if target_uid == "":
+		return
+	var tab := _selected_tab()
+	LeaderboardClient.report_nickname(target_uid, tab["date"], tab["difficulty"])
+
+func _on_report_finished(success: bool) -> void:
+	_show_toast("신고했어요. 확인 후 조치할게요." if success else "신고에 실패했어요. 다시 시도해주세요.")
+
+func _show_toast(text: String) -> void:
+	var toast := PanelContainer.new()
+	toast.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_inverse, 999))
+	toast.anchor_left = 0.5
+	toast.anchor_right = 0.5
+	toast.anchor_top = 1.0
+	toast.anchor_bottom = 1.0
+	toast.offset_top = -90
+	toast.offset_bottom = -40
+	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		margin.add_theme_constant_override(side, 16)
+	for side in ["margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 10)
+	toast.add_child(margin)
+	margin.add_child(UIKit.styled_label(text, _colors.text_oninverse, 12))
+	add_child(toast)
+	await get_tree().create_timer(1.6).timeout
+	if is_instance_valid(toast):
+		toast.queue_free()
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)

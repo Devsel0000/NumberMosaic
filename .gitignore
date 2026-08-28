@@ -21,3 +21,9 @@ build/
 export/
 android/build/
 android/.gradle/
+
+# Cloudflare Workers backends (backend/leaderboard, backend/shop)
+backend/*/node_modules/
+backend/*/.wrangler/
+backend/*/package-lock.json
+backend/*/.dev.vars

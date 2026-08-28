@@ -116,10 +116,14 @@ static func _build_tab_item(colors: Dictionary, label_text: String, active: bool
 		button.pressed.connect(callback)
 	return button
 
+# "기본" 프리셋(file == "")에서 null을 돌려주면 그 스와치엔 폰트 오버라이드가
+# 안 걸려서, 지금 앱 전체에 적용 중인 폰트를 그대로 상속해버린다(즉 "기본"
+# 미리보기가 항상 "현재 선택된 폰트"처럼 보이는 버그로 이어짐). ThemeDB.fallback_font
+# (엔진 진짜 기본 폰트)를 명시적으로 돌려줘서 항상 진짜 "기본"을 보여주게 한다.
 static func _load_preset_font(preset: Dictionary) -> Font:
 	var file: String = preset["file"]
 	if file == "":
-		return null
+		return ThemeDB.fallback_font
 	var path := "res://assets/fonts/%s" % file
 	if not ResourceLoader.exists(path):
 		return null
@@ -164,27 +168,53 @@ static func build_font_category(colors: Dictionary, title: String, presets: Arra
 	block.add_child(spacer(14))
 	return block
 
-# build_swatch_category와 같은 뼈대인데, 스와치가 재생 아이콘이 있는 원형인
-# 버전(배경음악 선택용). "끄기" 항목은 ✕ 아이콘으로 구분한다.
+# build_swatch_category와 같은 뼈대인데, 스와치가 원형 아이콘 버튼 대신 곡
+# 제목이 보이는 가로 카드 한 줄씩인 버전(배경음악 선택용). 예전엔 44x44 원형
+# 아이콘만 있어서 곡 이름이 하나도 안 보였다 — 지금은 세로로 쌓는 카드 목록으로
+# 바꿔서 이름이 항상 보인다. "끄기" 항목은 ✕ 아이콘으로 구분한다.
 static func build_bgm_category(colors: Dictionary, title: String, presets: Array, current_id: String, on_select: Callable) -> VBoxContainer:
 	var block := VBoxContainer.new()
 	block.add_theme_constant_override("separation", 10)
 	block.add_child(styled_label(title, colors.text_primary, 14))
 
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	block.add_child(row)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 8)
+	block.add_child(list)
+
 	for preset in presets:
 		var selected: bool = preset["id"] == current_id
 		var button := Button.new()
-		button.custom_minimum_size = Vector2(44, 44)
+		button.custom_minimum_size = Vector2(0, 52)
 		button.focus_mode = Control.FOCUS_NONE
-		button.text = "✕" if preset["id"] == "none" else "▶"
-		button.tooltip_text = preset["name"]
-		apply_flat_button(button, colors.bg_surface, colors.text_primary, 999, colors.accent if selected else colors.grid_line, 2 if selected else 1)
-		pin_default_font(button)
+		apply_flat_button(button, colors.bg_surface, colors.text_primary, 14, colors.accent if selected else colors.grid_line, 2 if selected else 1)
 		button.pressed.connect(on_select.bind(preset["id"]))
-		row.add_child(button)
+
+		var inner_margin := MarginContainer.new()
+		inner_margin.anchor_right = 1.0
+		inner_margin.anchor_bottom = 1.0
+		inner_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for side in ["margin_left", "margin_right"]:
+			inner_margin.add_theme_constant_override(side, 14)
+		button.add_child(inner_margin)
+
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 10)
+		inner_margin.add_child(row)
+
+		var icon_label := styled_label("✕" if preset["id"] == "none" else "♪", colors.accent if selected else colors.text_secondary, 15)
+		icon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pin_default_font(icon_label)
+		row.add_child(icon_label)
+
+		var name_label := styled_label(preset["name"], colors.text_primary, 13)
+		name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		name_label.clip_text = true
+		row.add_child(name_label)
+
+		list.add_child(button)
 
 	var divider := ColorRect.new()
 	divider.color = colors.grid_line

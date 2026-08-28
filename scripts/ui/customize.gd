@@ -23,20 +23,36 @@ const PREVIEW_PATTERN := [
 	[false, true, false, false, true],
 ]
 
+# 미리보기 칸 몇 개에 클루 숫자를 얹어서 3가지 상태(game.gd의 ClueStatus와
+# 동일 — 일반/모순/다 씀)를 같이 보여준다. key는 Vector2i(col, row).
+# "모순"은 채우기색이 틀렸다는 뜻이 아니라 이웃 칸 조합이 클루 숫자와 안 맞는다는
+# 뜻이라 채워진 칸 위에도 얹었다 — 실제 게임에서도 칸 상태와 무관하게 뜨는 색이다.
+const CLUE_OVERLAY := {
+	Vector2i(1, 0): {"text": "2", "status": "normal"},
+	Vector2i(2, 2): {"text": "5", "status": "danger"},
+	Vector2i(4, 4): {"text": "1", "status": "used"},
+}
+
 var _colors: Dictionary
 var _saving_skin: bool = false
 var _skin_name_draft: String = ""
 
+# 미리보기 자리(스크롤 밖, 고정)와 스크롤 내용물(카테고리들) — 설정이 바뀔 때마다
+# 이 둘의 자식만 갈아끼운다. ScrollContainer 자체나 상단바/탭바는 다시 만들지
+# 않아서 스크롤 위치가 저절로 유지된다(전엔 화면 전체를 통째로 부수고 다시
+# 그려서 매번 스크롤이 0으로 리셋됐었음).
+var _preview_slot: MarginContainer
+var _content: VBoxContainer
+
 func _ready() -> void:
-	_refresh()
-
-func _refresh() -> void:
-	for child in get_children():
-		child.queue_free()
 	_colors = Palette.current()
-	_build_ui()
+	_build_shell()
+	_refresh_dynamic()
 
-func _build_ui() -> void:
+# 고정 뼈대(배경/상단바/미리보기 자리/스크롤 컨테이너/하단 탭바)는 딱 한 번만
+# 만든다. 색상표(Palette)는 이 앱에서 사용자마다 바뀌는 값이 아니라서(라이트
+# 팔레트 하나로 고정 — palette.gd 참고) 다시 계산할 필요도 없다.
+func _build_shell() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 
@@ -55,6 +71,15 @@ func _build_ui() -> void:
 
 	root.add_child(_build_top_bar())
 
+	# 미리보기: 스크롤 밖에 고정 — 스와치를 고르는 동안에도 계속 보이고, 색이
+	# 바뀔 때마다 이 자리만 다시 그리면 돼서 스크롤 쪽은 안 건드린다.
+	_preview_slot = MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		_preview_slot.add_theme_constant_override(side, 20)
+	_preview_slot.add_theme_constant_override("margin_top", 8)
+	_preview_slot.add_theme_constant_override("margin_bottom", 12)
+	root.add_child(_preview_slot)
+
 	# 화면이 9:16 비율을 꽉 채우도록, 스크롤 영역이 남는 세로 공간을 전부 먹게
 	# size_flags_vertical을 EXPAND_FILL로 둔다.
 	var scroll := ScrollContainer.new()
@@ -65,55 +90,53 @@ func _build_ui() -> void:
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right"]:
 		margin.add_theme_constant_override(side, 20)
-	margin.add_theme_constant_override("margin_top", 8)
 	margin.add_theme_constant_override("margin_bottom", 24)
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.add_child(margin)
 
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 22)
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	margin.add_child(content)
-
-	content.add_child(_build_preview_card())
-	content.add_child(_build_saved_skins_section())
-
-	content.add_child(UIKit.build_swatch_category(
-		_colors, "배경", CustomizePresets.BACKGROUNDS, SettingsManager.board_background_id, _on_background_selected, 48
-	))
-	content.add_child(UIKit.build_swatch_category(
-		_colors, "채우기색", CustomizePresets.FILL_COLORS, SettingsManager.fill_color_id, _on_fill_selected, 48
-	))
-	content.add_child(UIKit.build_swatch_category(
-		_colors, "비우기색", CustomizePresets.EMPTY_COLORS, SettingsManager.empty_color_id, _on_empty_selected, 48
-	))
-	content.add_child(UIKit.build_swatch_category(
-		_colors, "글자색", CustomizePresets.FONT_COLORS, SettingsManager.font_color_id, _on_font_color_selected, 44
-	))
-	content.add_child(UIKit.build_swatch_category(
-		_colors, "아바타 색", CustomizePresets.AVATAR_COLORS, SettingsManager.avatar_color_id, _on_avatar_selected, 44
-	))
-	content.add_child(UIKit.build_font_category(
-		_colors, "폰트", CustomizePresets.FONTS, SettingsManager.font_id, _on_font_selected
-	))
-	content.add_child(UIKit.build_bgm_category(
-		_colors, "배경음악", CustomizePresets.BGM_TRACKS, SettingsManager.bgm_id, _on_bgm_selected
-	))
-
-	content.add_child(UIKit.spacer(0))
-
-	var shop_link := Button.new()
-	shop_link.text = "상점에서 더 보기"
-	shop_link.custom_minimum_size = Vector2(0, 48)
-	shop_link.focus_mode = Control.FOCUS_NONE
-	UIKit.apply_flat_button(shop_link, _colors.accent, _colors.text_oninverse, 999)
-	shop_link.pressed.connect(_on_shop_pressed)
-	content.add_child(shop_link)
+	_content = VBoxContainer.new()
+	_content.add_theme_constant_override("separation", 22)
+	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_child(_content)
 
 	# 뒤로가기 버튼 대신, 다른 화면과 같은 하단 탭바를 둔다(항상 떠 있는 내비게이션).
 	root.add_child(UIKit.build_bottom_tab_bar(_colors, "customize", Callable(), _on_back_pressed, _on_settings_pressed))
+
+# 설정이 바뀔 때마다 이것만 다시 부른다 — 미리보기 자리와 스크롤 내용물만
+# 갈아끼우고 뼈대는 그대로 둔다.
+func _refresh_dynamic() -> void:
+	for child in _preview_slot.get_children():
+		child.queue_free()
+	_preview_slot.add_child(_build_preview_card())
+
+	for child in _content.get_children():
+		child.queue_free()
+
+	_content.add_child(_build_saved_skins_section())
+
+	_content.add_child(UIKit.build_swatch_category(
+		_colors, "배경", CustomizePresets.BACKGROUNDS, SettingsManager.board_background_id, _on_background_selected, 48
+	))
+	_content.add_child(UIKit.build_swatch_category(
+		_colors, "채우기색", CustomizePresets.FILL_COLORS, SettingsManager.fill_color_id, _on_fill_selected, 48
+	))
+	_content.add_child(UIKit.build_swatch_category(
+		_colors, "비우기색", CustomizePresets.EMPTY_COLORS, SettingsManager.empty_color_id, _on_empty_selected, 48
+	))
+	_content.add_child(UIKit.build_swatch_category(
+		_colors, "글자색", CustomizePresets.FONT_COLORS, SettingsManager.font_color_id, _on_font_color_selected, 44
+	))
+	_content.add_child(UIKit.build_swatch_category(
+		_colors, "아바타 색", CustomizePresets.AVATAR_COLORS, SettingsManager.avatar_color_id, _on_avatar_selected, 44
+	))
+	_content.add_child(UIKit.build_font_category(
+		_colors, "폰트", CustomizePresets.FONTS, SettingsManager.font_id, _on_font_selected
+	))
+	_content.add_child(UIKit.build_bgm_category(
+		_colors, "배경음악", CustomizePresets.BGM_TRACKS, SettingsManager.bgm_id, _on_bgm_selected
+	))
 
 func _build_top_bar() -> MarginContainer:
 	var margin := MarginContainer.new()
@@ -122,7 +145,22 @@ func _build_top_bar() -> MarginContainer:
 	margin.add_theme_constant_override("margin_top", 24)
 	margin.add_theme_constant_override("margin_bottom", 8)
 
-	margin.add_child(UIKit.styled_label("꾸미기", _colors.text_primary, 20))
+	var row := HBoxContainer.new()
+	margin.add_child(row)
+
+	var title := UIKit.styled_label("꾸미기", _colors.text_primary, 20)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(title)
+
+	var shop_button := Button.new()
+	shop_button.text = "상점"
+	shop_button.flat = true
+	shop_button.focus_mode = Control.FOCUS_NONE
+	shop_button.add_theme_color_override("font_color", _colors.accent)
+	shop_button.add_theme_color_override("font_hover_color", _colors.accent)
+	shop_button.add_theme_font_size_override("font_size", 14)
+	shop_button.pressed.connect(_on_shop_pressed)
+	row.add_child(shop_button)
 
 	return margin
 
@@ -134,6 +172,23 @@ func _build_preview_card() -> PanelContainer:
 	var fill_preset := CustomizePresets.find(CustomizePresets.FILL_COLORS, SettingsManager.fill_color_id)
 	var empty_preset := CustomizePresets.find(CustomizePresets.EMPTY_COLORS, SettingsManager.empty_color_id)
 	var preview_text_secondary := Color(bg_preset["text_secondary"])
+
+	# game.gd의 _refresh_cell/_clue_status와 같은 색 규칙: "일반"은 지금 고른
+	# 글자색(글자색을 "자동"으로 두면 배경 프리셋에 짝지어진 기본색), "모순"은
+	# 배경과 무관하게 항상 고정된 danger색, "다 씀"은 배경 프리셋에 짝지어진 색.
+	var normal_clue_color: Color
+	if SettingsManager.font_color_id == "auto":
+		normal_clue_color = Color(bg_preset["text_primary"])
+	else:
+		var font_color_preset := CustomizePresets.find(CustomizePresets.FONT_COLORS, SettingsManager.font_color_id)
+		normal_clue_color = Color(font_color_preset["color"])
+	var danger_clue_color: Color = _colors.danger
+	var used_clue_color: Color = Color(bg_preset["clue_fully_used"])
+	var clue_colors := {
+		"normal": normal_clue_color,
+		"danger": danger_clue_color,
+		"used": used_clue_color,
+	}
 
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UIKit.panel_style(Color(bg_preset["color"]), 22, _colors.grid_line, 1))
@@ -159,15 +214,46 @@ func _build_preview_card() -> PanelContainer:
 	grid.add_theme_constant_override("v_separation", 4)
 	center.add_child(grid)
 
-	for row in PREVIEW_PATTERN:
-		for filled in row:
+	for row_index in PREVIEW_PATTERN.size():
+		var row: Array = PREVIEW_PATTERN[row_index]
+		for col_index in row.size():
+			var filled: bool = row[col_index]
 			var cell := PanelContainer.new()
 			cell.custom_minimum_size = Vector2(34, 34)
 			var cell_color: Color = Color(fill_preset["color"]) if filled else Color(empty_preset["color"])
 			cell.add_theme_stylebox_override("panel", UIKit.panel_style(cell_color, 6, _colors.grid_line, 1))
+
+			var overlay: Dictionary = CLUE_OVERLAY.get(Vector2i(col_index, row_index), {})
+			if not overlay.is_empty():
+				var clue_label := UIKit.styled_label(overlay["text"], clue_colors[overlay["status"]], 14)
+				clue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+				clue_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				clue_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				cell.add_child(clue_label)
+
 			grid.add_child(cell)
 
+	var legend := HBoxContainer.new()
+	legend.alignment = BoxContainer.ALIGNMENT_CENTER
+	legend.add_theme_constant_override("separation", 12)
+	legend.add_child(_build_clue_legend_item("일반", normal_clue_color))
+	legend.add_child(_build_clue_legend_item("모순", danger_clue_color))
+	legend.add_child(_build_clue_legend_item("다 씀", used_clue_color))
+	vbox.add_child(legend)
+
 	return panel
+
+func _build_clue_legend_item(label_text: String, color: Color) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+
+	var dot := PanelContainer.new()
+	dot.custom_minimum_size = Vector2(8, 8)
+	dot.add_theme_stylebox_override("panel", UIKit.panel_style(color, 999))
+	row.add_child(dot)
+
+	row.add_child(UIKit.styled_label(label_text, color, 10))
+	return row
 
 # 지금 조합(배경/채우기/비우기)을 이름 붙여 저장해두고, 저장해둔 스킨들 사이를
 # 빠르게 오갈 수 있는 영역.
@@ -284,55 +370,55 @@ func _build_skin_name_editor() -> HBoxContainer:
 func _on_background_selected(id: String) -> void:
 	SettingsManager.board_background_id = id
 	SettingsManager.save_settings()
-	_refresh()
+	_refresh_dynamic()
 
 func _on_fill_selected(id: String) -> void:
 	SettingsManager.fill_color_id = id
 	SettingsManager.save_settings()
-	_refresh()
+	_refresh_dynamic()
 
 func _on_empty_selected(id: String) -> void:
 	SettingsManager.empty_color_id = id
 	SettingsManager.save_settings()
-	_refresh()
+	_refresh_dynamic()
 
 func _on_avatar_selected(id: String) -> void:
 	SettingsManager.avatar_color_id = id
 	SettingsManager.save_settings()
-	_refresh()
+	_refresh_dynamic()
 
 func _on_font_selected(id: String) -> void:
 	SettingsManager.font_id = id
 	SettingsManager.save_settings()
 	SettingsManager.apply_font()
-	_refresh()
+	_refresh_dynamic()
 
 func _on_bgm_selected(id: String) -> void:
 	SettingsManager.bgm_id = id
 	SettingsManager.save_settings()
 	MusicManager.refresh()
-	_refresh()
+	_refresh_dynamic()
 
 func _on_save_skin_pressed() -> void:
 	_saving_skin = true
 	_skin_name_draft = ""
-	_refresh()
+	_refresh_dynamic()
 
 func _on_confirm_save_skin_pressed(skin_name: String) -> void:
 	var trimmed := skin_name.strip_edges()
 	if trimmed != "":
 		SettingsManager.save_current_skin(trimmed)
 	_saving_skin = false
-	_refresh()
+	_refresh_dynamic()
 
 func _on_apply_skin_pressed(index: int) -> void:
 	SettingsManager.apply_saved_skin(index)
-	_refresh()
+	_refresh_dynamic()
 
 func _on_font_color_selected(id: String) -> void:
 	SettingsManager.font_color_id = id
 	SettingsManager.save_settings()
-	_refresh()
+	_refresh_dynamic()
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)

@@ -1,0 +1,21 @@
+name = "mosaic-shop"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+[[d1_databases]]
+binding = "mosaic_shop"
+database_name = "mosaic-shop"
+database_id = "d754096d-377a-4b46-b383-d27c934de2c0"
+
+[vars]
+# Play Console의 앱 패키지명 (예: "com.example.mosaicchallenge").
+PACKAGE_NAME = "REPLACE_WITH_ANDROID_PACKAGE_NAME"
+
+# 아래 값들은 평문 vars가 아니라 반드시 시크릿으로 등록한다:
+#   npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_EMAIL
+#   npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
+# (Play Console > API 액세스에서 연결한 GCP 서비스 계정의 JSON 키 파일에서 값을 가져온다.
+#  private_key는 -----BEGIN PRIVATE KEY-----...----- 전체를 그대로 붙여넣는다.)
+#   npx wrangler secret put SHOP_HMAC_SECRET
+# (일일 보상 토큰 서명용 — 무작위 문자열 아무거나. 예:
+#  python3 -c "import secrets; print(secrets.token_urlsafe(32))")

@@ -22,25 +22,40 @@ const TABS := [
 
 # docs/design/Shop.dc.html의 예시 데이터를 그대로 옮김. 실제 결제가 없으므로
 # "구매"는 전부 준비 중 토스트로 이어진다.
+# "sku"는 Play Console에 등록할 관리형 상품 ID(아직 미등록 — backend/shop/README.md
+# 참고). IAPManager가 실제 플러그인으로 연동되기 전까진 눌러도 항상 "이용 불가"로
+# 끝난다.
 const BUNDLES := [
-	{"name": "선셋 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#F6C79B", "fill": "#2B2A28", "empty": "#FFF7EE", "badge": "25% 할인", "original": "6,600원", "price": "4,900원"},
-	{"name": "딥씨 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#1F3A5C", "fill": "#E8836B", "empty": "#D6F0EA", "badge": "", "original": "", "price": "4,900원"},
-	{"name": "모노크롬 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#3A3A3A", "fill": "#FFFFFF", "empty": "#BFBFBF", "badge": "", "original": "", "price": "3,900원"},
-	{"name": "체리블라썸 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#F6DCE4", "fill": "#7A2E3A", "empty": "#FFF9FA", "badge": "NEW", "original": "", "price": "4,900원"},
+	{"name": "선셋 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#F6C79B", "fill": "#2B2A28", "empty": "#FFF7EE", "badge": "25% 할인", "original": "6,600원", "price": "4,900원", "sku": "bundle_sunset"},
+	{"name": "딥씨 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#1F3A5C", "fill": "#E8836B", "empty": "#D6F0EA", "badge": "", "original": "", "price": "4,900원", "sku": "bundle_deepsea"},
+	{"name": "모노크롬 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#3A3A3A", "fill": "#FFFFFF", "empty": "#BFBFBF", "badge": "", "original": "", "price": "3,900원", "sku": "bundle_monochrome"},
+	{"name": "체리블라썸 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#F6DCE4", "fill": "#7A2E3A", "empty": "#FFF9FA", "badge": "NEW", "original": "", "price": "4,900원", "sku": "bundle_cherryblossom"},
 ]
 
-const GEM_PACKS := [
-	{"amount": "100 젬", "price": "1,200원", "popular": false},
-	{"amount": "300 젬", "price": "3,300원", "popular": true},
-	{"amount": "550 젬", "price": "5,900원", "popular": false},
-	{"amount": "1,200 젬", "price": "11,000원", "popular": false},
-	{"amount": "2,600 젬", "price": "22,000원", "popular": false},
+# pricing.xlsx의 "유료 픽 구매" 표 그대로 — backend/shop/src/index.js의
+# PIX_AMOUNTS와 반드시 맞춰야 한다.
+const PIX_PACKS := [
+	{"amount": "100 픽", "price": "1,100원", "popular": false, "sku": "pix_100"},
+	{"amount": "400 픽", "price": "3,300원", "popular": true, "sku": "pix_400"},
+	{"amount": "800 픽", "price": "5,500원", "popular": false, "sku": "pix_800"},
+	{"amount": "2,000 픽", "price": "10,000원", "popular": false, "sku": "pix_2000"},
 ]
 
 var _colors: Dictionary
 var _tab: String = "single"
+# -1이면 "아직 안 불러옴"(잔액 표시 자리 자체를 숨김) — ShopClient가 배포 안
+# 됐거나 요청이 실패해도 "0픽"이라고 거짓으로 보여주지 않기 위함.
+var _pix_balance: int = -1
 
 func _ready() -> void:
+	IAPManager.purchase_succeeded.connect(_on_purchase_succeeded)
+	IAPManager.purchase_failed.connect(_on_purchase_failed)
+	ShopClient.balance_fetched.connect(_on_balance_fetched)
+	ShopClient.reward_claimed.connect(_on_reward_claimed)
+	ShopClient.purchase_verified.connect(_on_purchase_verified)
+	AdManager.ad_watch_finished.connect(_on_ad_watch_finished)
+	AdManager.ad_watch_failed.connect(_on_ad_watch_failed)
+	ShopClient.fetch_balance(SettingsManager.uid)
 	_refresh()
 
 func _refresh() -> void:
@@ -100,7 +115,21 @@ func _build_top_bar() -> MarginContainer:
 	margin.add_theme_constant_override("margin_top", 24)
 	margin.add_theme_constant_override("margin_bottom", 8)
 
-	margin.add_child(UIKit.styled_label("상점", _colors.text_primary, 20))
+	var row := HBoxContainer.new()
+	margin.add_child(row)
+
+	var title := UIKit.styled_label("상점", _colors.text_primary, 20)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(title)
+
+	# 잔액을 아직 못 받아왔으면(백엔드 미배포 포함) 자리 자체를 안 보여준다 —
+	# "0픽"이라고 거짓으로 보여주지 않기 위함.
+	if _pix_balance >= 0:
+		var balance_row := HBoxContainer.new()
+		balance_row.add_theme_constant_override("separation", 4)
+		balance_row.add_child(UIKit.styled_label("◆", _colors.accent, 16))
+		balance_row.add_child(UIKit.styled_label(str(_pix_balance), _colors.text_primary, 16))
+		row.add_child(balance_row)
 
 	return margin
 
@@ -228,7 +257,7 @@ func _build_bundle_card(bundle: Dictionary) -> PanelContainer:
 	buy_button.text = "구매"
 	buy_button.focus_mode = Control.FOCUS_NONE
 	UIKit.apply_flat_button(buy_button, _colors.accent, _colors.text_oninverse, 999)
-	buy_button.pressed.connect(_on_purchase_pressed)
+	buy_button.pressed.connect(_on_purchase_pressed.bind(bundle["sku"]))
 	price_row.add_child(buy_button)
 	text_vbox.add_child(price_row)
 
@@ -236,23 +265,63 @@ func _build_bundle_card(bundle: Dictionary) -> PanelContainer:
 
 # ---------- 재화구매 탭 ----------
 
-func _build_currency_tab() -> GridContainer:
+func _build_currency_tab() -> VBoxContainer:
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_child(_build_watch_ad_card())
+
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
-	for pack in GEM_PACKS:
-		grid.add_child(_build_gem_card(pack))
-	return grid
+	for pack in PIX_PACKS:
+		grid.add_child(_build_pix_card(pack))
+	vbox.add_child(grid)
 
-func _build_gem_card(pack: Dictionary) -> Button:
+	return vbox
+
+# 광고 시청 보상(무료 50픽, 일 최대 2회 — pricing.xlsx 기준)은 AdManager가
+# 실제 플러그인으로 연동되기 전까진 항상 "준비 중" 토스트로 끝난다.
+func _build_watch_ad_card() -> Button:
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(0, 56)
+	button.focus_mode = Control.FOCUS_NONE
+	UIKit.apply_flat_button(button, _colors.bg_surface, _colors.text_primary, 14, _colors.grid_line, 1)
+	button.pressed.connect(_on_watch_ad_pressed)
+
+	var inner_margin := MarginContainer.new()
+	inner_margin.anchor_right = 1.0
+	inner_margin.anchor_bottom = 1.0
+	inner_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["margin_left", "margin_right"]:
+		inner_margin.add_theme_constant_override(side, 14)
+	button.add_child(inner_margin)
+
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 10)
+	inner_margin.add_child(row)
+
+	var icon_label := UIKit.styled_label("▶", _colors.accent, 15)
+	icon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIKit.pin_default_font(icon_label)
+	row.add_child(icon_label)
+
+	var label := UIKit.styled_label("광고 보고 픽 50개 받기 (하루 2회)", _colors.text_primary, 13)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+
+	return button
+
+func _build_pix_card(pack: Dictionary) -> Button:
 	var button := Button.new()
 	button.text = ""
 	button.custom_minimum_size = Vector2(0, 110)
 	button.focus_mode = Control.FOCUS_NONE
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UIKit.apply_flat_button(button, _colors.bg_surface, _colors.text_primary, 18)
-	button.pressed.connect(_on_purchase_pressed)
+	button.pressed.connect(_on_purchase_pressed.bind(pack["sku"]))
 
 	var inner_margin := MarginContainer.new()
 	inner_margin.anchor_right = 1.0
@@ -361,8 +430,48 @@ func _on_bgm_selected(id: String) -> void:
 	MusicManager.refresh()
 	_refresh()
 
-func _on_purchase_pressed() -> void:
+func _on_purchase_pressed(sku: String) -> void:
+	IAPManager.purchase(sku)
+
+# IAPManager가 실제 Play Billing 플러그인으로 연동되면(지금은 스텁이라 항상
+# purchase_failed만 나옴) 여기서 받은 purchase_token을 ShopClient로 넘겨서
+# 서버 검증 → 픽 지급까지 이어간다.
+func _on_purchase_succeeded(sku: String, purchase_token: String) -> void:
+	ShopClient.verify_purchase(sku, purchase_token)
+
+func _on_purchase_failed(_sku: String, _reason: String) -> void:
 	_show_toast("결제 시스템은 아직 준비 중이에요.")
+
+func _on_purchase_verified(success: bool, balance: int) -> void:
+	if success:
+		_pix_balance = balance
+		_show_toast("구매가 완료됐어요.")
+		_refresh()
+	else:
+		_show_toast("구매 확인에 실패했어요. 잠시 후 다시 시도해주세요.")
+
+func _on_balance_fetched(balance: int) -> void:
+	_pix_balance = balance
+	_refresh()
+
+func _on_reward_claimed(pix_granted: int, balance: int) -> void:
+	if pix_granted > 0:
+		_pix_balance = balance
+		_refresh()
+
+func _on_watch_ad_pressed() -> void:
+	AdManager.add_ad_count(30)
+	AdManager.show_rewarded_ad()
+
+# 광고 보상은 클라이언트가 직접 지급하지 않고 AdMob의 SSV 콜백으로만 서버에서
+# 지급된다(AdManager.gd 참고) — 여기선 광고를 끝까지 봤다는 것만 확인하고,
+# 잠시 뒤 잔액을 다시 조회해서 반영됐는지 확인한다.
+func _on_ad_watch_finished() -> void:
+	await get_tree().create_timer(3.0).timeout
+	ShopClient.fetch_balance(SettingsManager.uid)
+
+func _on_ad_watch_failed(_reason: String) -> void:
+	_show_toast("광고 기능은 아직 준비 중이에요.")
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)

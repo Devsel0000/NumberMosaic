@@ -104,6 +104,16 @@ func _ready() -> void:
 				SettingsManager.difficulty
 			)
 
+	# 데일리 퍼즐 순위 제출용 토큰과 완료 보상 청구용 토큰을 미리 받아둔다 —
+	# 풀이가 끝날 때(완료 시점) 요청하면 그만큼 늦어지니, 시작하자마자 캐시해둔다.
+	# 일반모드 완료 보상은 데일리 퍼즐이 아닐 때만(데일리는 항상 도전 모드로
+	# 고정돼 있어 겹칠 일이 없다 — GameManager.start_daily_puzzle 참고).
+	if GameManager.is_daily_puzzle:
+		LeaderboardClient.request_daily_token(GameManager.current_difficulty)
+		ShopClient.request_reward_token("daily_challenge", GameManager.current_difficulty)
+	elif GameManager.current_mode == GameManager.GameMode.NORMAL:
+		ShopClient.request_reward_token("normal_mode", GameManager.current_difficulty)
+
 	_build_ui()
 	_build_grid()
 	_update_top_bar()
@@ -749,6 +759,11 @@ func _on_puzzle_completed(_elapsed_seconds: float) -> void:
 	_finished = true
 	set_process(false)
 	StatsManager.record_completion(GameManager.current_difficulty, GameManager.current_mode, GameManager.elapsed_seconds)
+	if GameManager.is_daily_puzzle:
+		LeaderboardClient.submit_score(GameManager.current_difficulty, GameManager.elapsed_seconds, GameManager.mistake_count)
+		ShopClient.claim_reward("daily_challenge", GameManager.current_difficulty)
+	elif GameManager.current_mode == GameManager.GameMode.NORMAL:
+		ShopClient.claim_reward("normal_mode", GameManager.current_difficulty)
 	SaveManager.clear_saved_game()
 	get_tree().change_scene_to_file(PUZZLE_COMPLETE_SCENE)
 

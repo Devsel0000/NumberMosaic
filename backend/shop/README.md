@@ -1,0 +1,136 @@
+# 상점/재화 백엔드 (Cloudflare Workers + D1)
+
+**배포 상태**: Worker와 D1은 이미 배포·연동돼 있음(`https://mosaic-shop.chzzkdevsel.workers.dev`).
+무료 일일 보상(`/reward-token`, `/claim-reward`)과 잔액 조회(`/balance`,
+`/entitlements`)는 실제로 동작한다. 유료 결제(`/verify-purchase`)와 광고 보상
+(`/admob-ssv`)은 **Play Console/AdMob 계정이 없어서 아직 실사용 불가** — 아래
+"아직 안 된 것" 참고.
+
+세 가지 재화 출처:
+
+1. **유료 픽 구매** — Play Billing 영수증을 Google Play Developer API로 검증한
+   뒤에만 지급(`POST /verify-purchase`). sku당 첫 구매는 2배 지급.
+2. **무료 일일 보상** — 데일리 챌린지/일반모드 완료 시 하루 한 번
+   (`GET /reward-token` → `POST /claim-reward`). 계정 시스템이 없어서 서명된
+   토큰으로 "서버를 안 거친 조작"만 막는다 — leaderboard 백엔드의 데일리
+   토큰과 같은 설계(backend/leaderboard/README.md).
+3. **광고 시청 보상** — AdMob SSV(서버 사이드 검증) 콜백에서만 지급
+   (`GET /admob-ssv`). Google이 서명하므로 위 두 가지보다 훨씬 안전함.
+
+## 아직 안 된 것 (사람이 직접 해야 하는 부분)
+
+- **유료 결제**: ① Godot Android Export에 Play Billing 플러그인 설치
+  (`scripts/autoload/IAPManager.gd` — 지금은 항상 "이용 불가" 스텁) ② Play
+  Console에 앱 등록 + 아래 ID 그대로 관리형 상품 등록(`shop.gd`의 `sku` 값과
+  반드시 일치해야 함):
+  `pix_100`, `pix_400`, `pix_800`, `pix_2000`(젬팩 → 이제 픽팩),
+  `bundle_sunset`, `bundle_deepsea`, `bundle_monochrome`, `bundle_cherryblossom`,
+  `ad_removal_30d`
+  ③ 아래 "Google 서비스 계정 연결"
+- **광고 보상**: ① Android Export에 AdMob 플러그인 설치
+  (`scripts/autoload/AdManager.gd` — 마찬가지로 스텁) ② AdMob 계정 생성,
+  보상형 광고 단위 생성, SSV 콜백 URL을 `.../admob-ssv`로 등록,
+  `custom_data`에 `SettingsManager.uid`가 실리도록 설정 ③ **AdMob 콘솔의 SSV
+  테스트 기능으로 `handleAdmobSsv`(src/index.js) 서명 검증을 반드시 재검증**
+  — Google 공식 문서대로 작성했지만 실제 서명된 콜백으로 테스트해본 적은 없음.
+
+## 배포 (이미 완료 — 재배포/재현 시 참고용)
+
+```bash
+cd backend/shop
+npm install
+npx wrangler login
+npx wrangler d1 create mosaic-shop   # database_id를 wrangler.toml에 반영
+npm run db:init
+npx wrangler secret put SHOP_HMAC_SECRET   # 일일 보상 토큰 서명용, 무작위 문자열
+npm run deploy
+```
+
+`wrangler.toml`의 `PACKAGE_NAME`은 아직 `REPLACE_WITH_ANDROID_PACKAGE_NAME`
+그대로다 — 실제 Android 패키지명이 정해지면 채워넣고 재배포.
+
+### Google 서비스 계정 연결 (유료 결제 검증에 필요)
+
+1. Google Cloud Console에서 서비스 계정을 만들고 JSON 키를 발급
+2. Play Console > 설정 > API 액세스에서 그 서비스 계정을 연결하고
+   "재무 데이터 보기/결제 관리" 권한 부여(구매 검증에 필요한 최소 권한)
+3. 시크릿 등록:
+
+```bash
+npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_EMAIL
+npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
+```
+
+(`PRIVATE_KEY`는 JSON 키 파일의 `private_key` 값 전체를
+`-----BEGIN PRIVATE KEY-----`부터 그대로 붙여넣는다.)
+
+## API
+
+### `POST /verify-purchase`
+
+```json
+{ "uid": "1234-5678", "sku": "pix_400", "purchase_token": "..." }
+```
+
+- 같은 `purchase_token`이 이미 처리됐으면 재지급 없이 현재 잔액만 반환(`already_processed: true`).
+- `sku`가 `pix_*`(src/index.js의 `PIX_AMOUNTS`)면 검증 후 지급 — **그 uid가 이
+  sku를 처음 사는 거면 2배** 지급(pricing.xlsx "첫 구매 시 두배").
+- `sku`가 번들(`bundle_*`)이면 픽은 지급하지 않고 구매 기록만 남긴다(소유 여부 조회
+  API는 아직 없음 — 필요해지면 `GET /purchases?uid=`를 추가).
+- `sku`가 `ad_removal_30d`면 픽 대신 `ad_removal` 테이블의 만료 시각을 30일
+  연장한다(이미 활성 상태면 지금부터가 아니라 만료 시점부터 +30일).
+- 응답: `{ ok: true, pix_granted, balance }` 또는 `{ error: "..." }`
+  (`missing_fields` / `unknown_sku` / `purchase_not_valid` / `verification_request_failed`)
+
+### `GET /balance?uid=...`
+
+```json
+{ "uid": "1234-5678", "balance": 300 }
+```
+
+### `GET /entitlements?uid=...`
+
+```json
+{ "uid": "1234-5678", "balance": 300, "ad_removed": true, "ad_removed_until": 1782800000 }
+```
+
+### `GET /reward-token?uid=&date=YYYYMMDD&reward_type=daily_challenge|normal_mode&difficulty=0-2`
+
+```json
+{ "token": "eyJ1aWQiOi..." }
+```
+
+`difficulty`는 SettingsManager.Difficulty의 EASY(0)/NORMAL(1)/HARD(2)만 허용
+(CUSTOM은 사람마다 난이도가 달라 보상 대상 아님).
+
+### `POST /claim-reward`
+
+```json
+{ "uid": "1234-5678", "date": "20260828", "reward_type": "daily_challenge", "difficulty": 1, "token": "..." }
+```
+
+- `daily_challenge`: 하루 1회, 10픽. 두 번째부터는 `already_claimed: true`, `pix_granted: 0`.
+- `normal_mode`: 하루 그날 깬 **최고 난이도** 기준(쉬움=2, 보통=5, 어려움=10,
+  전부 누적값). 이미 쉬움으로 받은 뒤 어려움도 깨면 차액(8픽)만 추가 지급 —
+  같거나 낮은 난이도로 다시 청구하면 `already_claimed: true`.
+- 응답: `{ ok: true, pix_granted, balance }`. 토큰이 안 맞으면
+  `401 invalid_or_missing_token`.
+
+### `GET /admob-ssv`
+
+AdMob이 보상형 광고 시청 완료 시 **직접** 호출하는 콜백. 사람이나 게임
+클라이언트가 호출하는 API가 아니다. `signature`/`key_id`를 Google이 공개한
+검증 키로 확인한 뒤, `custom_data`(uid)에 50픽을 지급한다(하루 최대 2회,
+`ad_rewards` 테이블로 집계). 서명 검증 실패 시 `401`.
+
+## 로컬 개발
+
+```bash
+npm run dev
+```
+
+서비스 계정 시크릿 없이도 대부분의 경로(`/balance`, `/entitlements`,
+`/reward-token`, `/claim-reward`, `/verify-purchase`의 유효성 검사 부분)는
+로컬(`--local`, D1 로컬 에뮬레이션)에서 바로 테스트 가능. 실제 Google Play
+검증과 AdMob SSV 서명 검증은 각각 서비스 계정 연결 / 실제 AdMob 콜백이 있어야
+테스트할 수 있다.

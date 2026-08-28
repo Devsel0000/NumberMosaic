@@ -1,0 +1,607 @@
+// 데일리모자이크 상점/재화 API (Cloudflare Workers + D1).
+//
+// 세 가지 재화 출처를 다룬다:
+//   1. 유료 픽 구매 — Google Play Billing 영수증을 Google Play Developer API로
+//      검증한 뒤에만 지급 (POST /verify-purchase). 첫 구매(sku당 1회)는 2배 지급.
+//   2. 무료 일일 보상 — 데일리 챌린지/일반모드 완료 시 하루 한 번씩
+//      (GET /reward-token → POST /claim-reward). 계정 시스템이 없어서 서명된
+//      토큰으로 "서버를 거치지 않은 조작"만 막는다 — leaderboard 백엔드의
+//      데일리 토큰과 같은 설계(backend/leaderboard/README.md 참고).
+//   3. 광고 시청 보상 — AdMob SSV(서버 사이드 검증) 콜백에서만 지급
+//      (GET /admob-ssv). 이건 Google이 서명하므로 위 두 가지보다 훨씬 안전함.
+//
+// 아직 Play Console/AdMob 계정이 실제로 연결되지 않아서 1번과 3번은 실사용
+// 전에 반드시 실제 콜백으로 재검증 필요 — README.md 참고.
+//
+// 라우트:
+//   POST /verify-purchase   { uid, sku, purchase_token }
+//   GET  /balance?uid=...
+//   GET  /entitlements?uid=...
+//   GET  /reward-token?uid=&date=&reward_type=daily_challenge|normal_mode&difficulty=0-2
+//   POST /claim-reward      { uid, date, reward_type, difficulty, token }
+//   GET  /admob-ssv         (AdMob가 직접 호출 — 사람이 호출하는 API 아님)
+
+// sku -> 지급할 픽 개수. shop.gd의 PIX_PACKS와 반드시 맞춰야 한다.
+const PIX_AMOUNTS = {
+	pix_100: 100,
+	pix_300: 300,
+	pix_550: 550,
+	pix_1200: 1200,
+	pix_2600: 2600,
+};
+
+// 테마 번들은 픽을 지급하지 않고 구매 기록만 남긴다(클라이언트가 GET /balance
+// 대신 별도의 "내 구매 목록" 조회로 번들 소유 여부를 확인하는 건 향후 확장).
+const KNOWN_BUNDLE_SKUS = new Set([
+	"bundle_sunset",
+	"bundle_deepsea",
+	"bundle_monochrome",
+	"bundle_cherryblossom",
+]);
+
+const AD_REMOVAL_SKU = "ad_removal_30d";
+const AD_REMOVAL_DAYS = 30;
+
+// SettingsManager.Difficulty EASY/NORMAL/HARD 누적값 (pricing.xlsx 기준).
+// CUSTOM(3)은 난이도가 사람마다 달라 보상 대상이 아니다.
+const NORMAL_MODE_PIX = { 0: 2, 1: 5, 2: 10 };
+const DAILY_CHALLENGE_PIX = 10;
+const AD_REWARD_PIX = 50;
+const AD_REWARD_DAILY_CAP = 2;
+
+const MAX_UID_LEN = 32;
+const REWARD_TOKEN_VALID_SECONDS = 24 * 3600;
+
+const CORS_HEADERS = {
+	"Access-Control-Allow-Origin": "*",
+	"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+	"Access-Control-Allow-Headers": "Content-Type",
+};
+
+function json(data, status = 200) {
+	return new Response(JSON.stringify(data), {
+		status,
+		headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+	});
+}
+
+function todayUtc() {
+	const d = new Date();
+	return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+function base64UrlEncode(bytes) {
+	let binary = "";
+	for (const b of new Uint8Array(bytes)) binary += String.fromCharCode(b);
+	return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlDecode(str) {
+	const padded = str.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((str.length + 3) % 4);
+	const binary = atob(padded);
+	const bytes = new Uint8Array(binary.length);
+	for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+	return bytes;
+}
+
+// ECDSA DER 서명(SEQUENCE{ INTEGER r, INTEGER s })을 Web Crypto가 요구하는
+// raw r||s(각 32바이트, P-256 기준) 형식으로 변환한다. Google 쪽 서명 시스템은
+// 보통 DER을 쓰는데 Web Crypto의 verify()는 DER을 못 읽고 raw만 받아서 필요함.
+function derToRawEcdsaSignature(der, componentLength = 32) {
+	let offset = 0;
+	if (der[offset++] !== 0x30) throw new Error("invalid_der_sequence");
+	let seqLen = der[offset++];
+	if (seqLen & 0x80) {
+		const numBytes = seqLen & 0x7f;
+		seqLen = 0;
+		for (let i = 0; i < numBytes; i++) seqLen = (seqLen << 8) | der[offset++];
+	}
+	function readInt() {
+		if (der[offset++] !== 0x02) throw new Error("invalid_der_integer");
+		let len = der[offset++];
+		let bytes = der.slice(offset, offset + len);
+		offset += len;
+		while (bytes.length > componentLength && bytes[0] === 0x00) {
+			bytes = bytes.slice(1);
+		}
+		if (bytes.length < componentLength) {
+			const padded = new Uint8Array(componentLength);
+			padded.set(bytes, componentLength - bytes.length);
+			bytes = padded;
+		}
+		return bytes;
+	}
+	const r = readInt();
+	const s = readInt();
+	const raw = new Uint8Array(componentLength * 2);
+	raw.set(r, 0);
+	raw.set(s, componentLength);
+	return raw;
+}
+
+// 서명이 이미 raw r||s(64바이트, P-256 기준)면 그대로 두고, 그보다 길면(보통
+// DER은 패딩 때문에 70~72바이트) DER로 보고 변환한다 — 실제 콜백을 받아보기
+// 전엔 어느 쪽인지 100% 확신할 수 없어서 방어적으로 둘 다 처리.
+function normalizeEcdsaSignature(sigBytes, componentLength = 32) {
+	if (sigBytes.length === componentLength * 2) {
+		return sigBytes;
+	}
+	return derToRawEcdsaSignature(sigBytes, componentLength);
+}
+
+// ---------- 픽 원장 ----------
+
+async function getBalance(env, uid) {
+	const row = await env.mosaic_shop.prepare("SELECT balance FROM pix_balances WHERE uid = ?1").bind(uid).first();
+	return row ? row.balance : 0;
+}
+
+async function creditPix(env, uid, amount) {
+	if (amount <= 0) return;
+	await env.mosaic_shop
+		.prepare(
+			`INSERT INTO pix_balances (uid, balance) VALUES (?1, ?2)
+			 ON CONFLICT(uid) DO UPDATE SET balance = balance + excluded.balance`
+		)
+		.bind(uid, amount)
+		.run();
+}
+
+async function getAdRemovalExpiry(env, uid) {
+	const row = await env.mosaic_shop.prepare("SELECT expires_at FROM ad_removal WHERE uid = ?1").bind(uid).first();
+	return row ? row.expires_at : null;
+}
+
+async function handleEntitlements(request, env) {
+	const url = new URL(request.url);
+	const uid = url.searchParams.get("uid") || "";
+	if (uid === "") return json({ error: "missing_uid" }, 400);
+
+	const expiresAt = await getAdRemovalExpiry(env, uid);
+	const now = Math.floor(Date.now() / 1000);
+	return json({
+		uid,
+		balance: await getBalance(env, uid),
+		ad_removed: !!(expiresAt && expiresAt > now),
+		ad_removed_until: expiresAt,
+	});
+}
+
+async function handleBalance(request, env) {
+	const url = new URL(request.url);
+	const uid = url.searchParams.get("uid") || "";
+	if (uid === "") {
+		return json({ error: "missing_uid" }, 400);
+	}
+	return json({ uid, balance: await getBalance(env, uid) });
+}
+
+// ---------- 유료 구매 (Google Play Billing 검증) ----------
+
+async function importPrivateKey(pem) {
+	const body = pem
+		.replace(/-----BEGIN PRIVATE KEY-----/, "")
+		.replace(/-----END PRIVATE KEY-----/, "")
+		.replace(/\s/g, "");
+	const der = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+	return crypto.subtle.importKey(
+		"pkcs8",
+		der.buffer,
+		{ name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+		false,
+		["sign"]
+	);
+}
+
+// GCP 서비스 계정으로 서명한 JWT를 만들어 Google OAuth2 토큰과 교환한다.
+// (androidpublisher API를 호출하려면 이 access token이 필요함)
+async function getAccessToken(env) {
+	const encoder = new TextEncoder();
+	const now = Math.floor(Date.now() / 1000);
+	const header = { alg: "RS256", typ: "JWT" };
+	const claim = {
+		iss: env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
+		scope: "https://www.googleapis.com/auth/androidpublisher",
+		aud: "https://oauth2.googleapis.com/token",
+		iat: now,
+		exp: now + 3600,
+	};
+	const signingInput = `${base64UrlEncode(encoder.encode(JSON.stringify(header)))}.${base64UrlEncode(encoder.encode(JSON.stringify(claim)))}`;
+	const key = await importPrivateKey(env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY);
+	const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, encoder.encode(signingInput));
+	const jwt = `${signingInput}.${base64UrlEncode(signature)}`;
+
+	const resp = await fetch("https://oauth2.googleapis.com/token", {
+		method: "POST",
+		headers: { "Content-Type": "application/x-www-form-urlencoded" },
+		body: `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${jwt}`,
+	});
+	if (!resp.ok) {
+		throw new Error(`oauth_token_exchange_failed:${resp.status}`);
+	}
+	const data = await resp.json();
+	return data.access_token;
+}
+
+// purchaseState: 0=구매완료, 1=취소, 2=보류. 문서:
+// https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.products
+async function verifyProductPurchase(env, sku, token) {
+	const accessToken = await getAccessToken(env);
+	const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${env.PACKAGE_NAME}/purchases/products/${sku}/tokens/${token}`;
+	const resp = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+	if (!resp.ok) return null;
+	return resp.json();
+}
+
+async function handleVerifyPurchase(request, env) {
+	let body;
+	try {
+		body = await request.json();
+	} catch (_e) {
+		return json({ error: "invalid_json" }, 400);
+	}
+
+	const uid = String(body.uid ?? "").trim();
+	const sku = String(body.sku ?? "").trim();
+	const token = String(body.purchase_token ?? "").trim();
+
+	if (uid === "" || sku === "" || token === "") {
+		return json({ error: "missing_fields" }, 400);
+	}
+	if (!PIX_AMOUNTS.hasOwnProperty(sku) && !KNOWN_BUNDLE_SKUS.has(sku) && sku !== AD_REMOVAL_SKU) {
+		return json({ error: "unknown_sku" }, 400);
+	}
+
+	// 이미 처리한 토큰이면(클라이언트 재시도 등) 재지급하지 않고 현재 상태만 돌려준다.
+	const existing = await env.mosaic_shop.prepare("SELECT uid FROM purchases WHERE purchase_token = ?1").bind(token).first();
+	if (existing) {
+		return json({ ok: true, already_processed: true, balance: await getBalance(env, uid) });
+	}
+
+	let purchase;
+	try {
+		purchase = await verifyProductPurchase(env, sku, token);
+	} catch (_e) {
+		return json({ error: "verification_request_failed" }, 502);
+	}
+	if (!purchase || purchase.purchaseState !== 0) {
+		return json({ error: "purchase_not_valid" }, 402);
+	}
+
+	// 픽팩 한정 "첫 구매 2배" — sku별로 이 uid가 전에 이 sku를 산 적이 있는지로 판단.
+	const priorForSku = await env.mosaic_shop
+		.prepare("SELECT COUNT(*) as cnt FROM purchases WHERE uid = ?1 AND sku = ?2")
+		.bind(uid, sku)
+		.first();
+	const isFirstPurchaseOfSku = !priorForSku || priorForSku.cnt === 0;
+
+	const verifiedAt = Math.floor(Date.now() / 1000);
+	await env.mosaic_shop
+		.prepare("INSERT INTO purchases (uid, sku, purchase_token, verified_at) VALUES (?1, ?2, ?3, ?4)")
+		.bind(uid, sku, token, verifiedAt)
+		.run();
+
+	let pixToGrant = PIX_AMOUNTS[sku] || 0;
+	if (pixToGrant > 0 && isFirstPurchaseOfSku) {
+		pixToGrant *= 2;
+	}
+	await creditPix(env, uid, pixToGrant);
+
+	if (sku === AD_REMOVAL_SKU) {
+		// 이미 활성 상태에서 또 사면 지금부터가 아니라 만료 시점부터 30일 연장.
+		const currentExpiry = await getAdRemovalExpiry(env, uid);
+		const base = currentExpiry && currentExpiry > verifiedAt ? currentExpiry : verifiedAt;
+		const newExpiry = base + AD_REMOVAL_DAYS * 86400;
+		await env.mosaic_shop
+			.prepare(
+				`INSERT INTO ad_removal (uid, expires_at) VALUES (?1, ?2)
+				 ON CONFLICT(uid) DO UPDATE SET expires_at = excluded.expires_at`
+			)
+			.bind(uid, newExpiry)
+			.run();
+	}
+
+	return json({ ok: true, pix_granted: pixToGrant, balance: await getBalance(env, uid) });
+}
+
+// ---------- 무료 일일 보상 (서명 토큰 + dedup) ----------
+
+async function importHmacKey(env) {
+	const encoder = new TextEncoder();
+	return crypto.subtle.importKey(
+		"raw",
+		encoder.encode(env.SHOP_HMAC_SECRET),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign", "verify"]
+	);
+}
+
+async function mintRewardToken(env, uid, date, rewardType, difficulty) {
+	const encoder = new TextEncoder();
+	const payload = JSON.stringify({
+		uid,
+		date,
+		reward_type: rewardType,
+		difficulty,
+		issued_at: Math.floor(Date.now() / 1000),
+	});
+	const payloadBytes = encoder.encode(payload);
+	const key = await importHmacKey(env);
+	const signature = await crypto.subtle.sign("HMAC", key, payloadBytes);
+	return `${base64UrlEncode(payloadBytes)}.${base64UrlEncode(signature)}`;
+}
+
+async function verifyRewardToken(env, token, uid, date, rewardType, difficulty) {
+	if (typeof token !== "string" || !token.includes(".")) return false;
+	const [payloadB64, sigB64] = token.split(".");
+	let payloadBytes, payload;
+	try {
+		payloadBytes = base64UrlDecode(payloadB64);
+		payload = JSON.parse(new TextDecoder().decode(payloadBytes));
+	} catch (_e) {
+		return false;
+	}
+	if (payload.uid !== uid || payload.date !== date || payload.reward_type !== rewardType || payload.difficulty !== difficulty) {
+		return false;
+	}
+	if (typeof payload.issued_at !== "number") return false;
+	const now = Math.floor(Date.now() / 1000);
+	if (now - payload.issued_at > REWARD_TOKEN_VALID_SECONDS || payload.issued_at > now + 60) {
+		return false;
+	}
+	let sigBytes;
+	try {
+		sigBytes = base64UrlDecode(sigB64);
+	} catch (_e) {
+		return false;
+	}
+	const key = await importHmacKey(env);
+	return crypto.subtle.verify("HMAC", key, sigBytes, payloadBytes);
+}
+
+async function handleRewardToken(request, env) {
+	const url = new URL(request.url);
+	const uid = String(url.searchParams.get("uid") || "").trim();
+	const date = String(url.searchParams.get("date") || todayUtc()).trim();
+	const rewardType = String(url.searchParams.get("reward_type") || "").trim();
+	const difficulty = Number(url.searchParams.get("difficulty"));
+
+	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
+	if (!/^\d{8}$/.test(date)) return json({ error: "invalid_date" }, 400);
+	if (rewardType !== "daily_challenge" && rewardType !== "normal_mode") {
+		return json({ error: "invalid_reward_type" }, 400);
+	}
+	if (!Number.isInteger(difficulty) || difficulty < 0 || difficulty > 2) {
+		return json({ error: "invalid_difficulty" }, 400);
+	}
+
+	const token = await mintRewardToken(env, uid, date, rewardType, difficulty);
+	return json({ token });
+}
+
+async function handleClaimReward(request, env) {
+	let body;
+	try {
+		body = await request.json();
+	} catch (_e) {
+		return json({ error: "invalid_json" }, 400);
+	}
+
+	const uid = String(body.uid ?? "").trim();
+	const date = String(body.date ?? "").trim();
+	const rewardType = String(body.reward_type ?? "").trim();
+	const difficulty = Number(body.difficulty);
+
+	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
+	if (!/^\d{8}$/.test(date)) return json({ error: "invalid_date" }, 400);
+	if (rewardType !== "daily_challenge" && rewardType !== "normal_mode") {
+		return json({ error: "invalid_reward_type" }, 400);
+	}
+	if (!Number.isInteger(difficulty) || difficulty < 0 || difficulty > 2) {
+		return json({ error: "invalid_difficulty" }, 400);
+	}
+
+	const tokenValid = await verifyRewardToken(env, body.token, uid, date, rewardType, difficulty);
+	if (!tokenValid) {
+		return json({ error: "invalid_or_missing_token" }, 401);
+	}
+
+	const now = Math.floor(Date.now() / 1000);
+
+	if (rewardType === "daily_challenge") {
+		const existing = await env.mosaic_shop
+			.prepare("SELECT pix_granted FROM daily_rewards WHERE uid = ?1 AND reward_date = ?2 AND reward_type = 'daily_challenge'")
+			.bind(uid, date)
+			.first();
+		if (existing) {
+			return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
+		}
+		await env.mosaic_shop
+			.prepare(
+				`INSERT INTO daily_rewards (uid, reward_date, reward_type, tier, pix_granted, claimed_at)
+				 VALUES (?1, ?2, 'daily_challenge', 0, ?3, ?4)`
+			)
+			.bind(uid, date, DAILY_CHALLENGE_PIX, now)
+			.run();
+		await creditPix(env, uid, DAILY_CHALLENGE_PIX);
+		return json({ ok: true, pix_granted: DAILY_CHALLENGE_PIX, balance: await getBalance(env, uid) });
+	}
+
+	// normal_mode: 그날 깬 최고 난이도 기준. 이미 그날 더 쉬운 난이도로 받았으면
+	// 차액만, 이미 같거나 더 어려운 난이도로 받았으면 추가 지급 없음.
+	const targetPix = NORMAL_MODE_PIX[difficulty];
+	const existing = await env.mosaic_shop
+		.prepare("SELECT tier, pix_granted FROM daily_rewards WHERE uid = ?1 AND reward_date = ?2 AND reward_type = 'normal_mode'")
+		.bind(uid, date)
+		.first();
+
+	if (!existing) {
+		await env.mosaic_shop
+			.prepare(
+				`INSERT INTO daily_rewards (uid, reward_date, reward_type, tier, pix_granted, claimed_at)
+				 VALUES (?1, ?2, 'normal_mode', ?3, ?4, ?5)`
+			)
+			.bind(uid, date, difficulty, targetPix, now)
+			.run();
+		await creditPix(env, uid, targetPix);
+		return json({ ok: true, pix_granted: targetPix, balance: await getBalance(env, uid) });
+	}
+
+	if (difficulty > existing.tier) {
+		const delta = targetPix - existing.pix_granted;
+		await env.mosaic_shop
+			.prepare(
+				`UPDATE daily_rewards SET tier = ?3, pix_granted = ?4, claimed_at = ?5
+				 WHERE uid = ?1 AND reward_date = ?2 AND reward_type = 'normal_mode'`
+			)
+			.bind(uid, date, difficulty, targetPix, now)
+			.run();
+		if (delta > 0) await creditPix(env, uid, delta);
+		return json({ ok: true, pix_granted: Math.max(delta, 0), balance: await getBalance(env, uid) });
+	}
+
+	return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
+}
+
+// ---------- 광고 시청 보상 (AdMob SSV) ----------
+//
+// AdMob 콘솔에서 리워드 광고 단위에 SSV 콜백 URL로 이 Worker의 /admob-ssv를
+// 등록하면 Google이 광고 시청 완료 시 직접 이 엔드포인트를 호출한다.
+// 참고: https://developers.google.com/admob/android/ssv
+//
+// 검증 키(https://www.gstatic.com/admob/reward/verifier-keys.json)는
+// { keyId, pem, base64 } 형태로 온다 — pem/base64는 SPKI(X.509 SubjectPublicKeyInfo)
+// 인코딩된 EC(P-256) 공개키다. JWK(x/y 좌표)가 아니라 "spki" 포맷으로 바로
+// import해야 한다.
+
+// 표준 base64(패딩 '=' 포함, +/- 사용)를 디코드한다 — base64UrlDecode()는
+// base64url(패딩 없는, -/_ 사용)용이라 이 응답엔 안 맞는다.
+function base64Decode(str) {
+	const binary = atob(str);
+	const bytes = new Uint8Array(binary.length);
+	for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+	return bytes;
+}
+
+async function fetchAdmobVerifierKeys() {
+	const resp = await fetch("https://www.gstatic.com/admob/reward/verifier-keys.json");
+	if (!resp.ok) throw new Error(`verifier_keys_fetch_failed:${resp.status}`);
+	const data = await resp.json();
+	return data.keys || [];
+}
+
+async function verifyAdmobSignature(url) {
+	const params = url.searchParams;
+	const signature = params.get("signature");
+	const keyId = params.get("key_id");
+	if (!signature || !keyId) return { valid: false, reason: "missing_signature" };
+
+	// 서명 대상 문자열: signature/key_id를 제외한 쿼리 파라미터를 원래 순서
+	// 그대로 이어붙인 것(Google 문서 규격). signature/key_id는 항상 이 순서로
+	// 마지막에 붙어서 오므로, "&signature="보다 앞부분만 잘라내면 된다.
+	const rawQuery = url.search.slice(1); // 맨 앞 '?' 제거
+	const sigIndex = rawQuery.indexOf("&signature=");
+	if (sigIndex === -1) return { valid: false, reason: "malformed_query" };
+	const contentToVerify = rawQuery.slice(0, sigIndex);
+
+	let keys;
+	try {
+		keys = await fetchAdmobVerifierKeys();
+	} catch (_e) {
+		return { valid: false, reason: "verifier_keys_unavailable" };
+	}
+	const matchingKey = keys.find((k) => String(k.keyId) === String(keyId));
+	if (!matchingKey) return { valid: false, reason: "unknown_key_id" };
+
+	try {
+		const publicKey = await crypto.subtle.importKey(
+			"spki",
+			base64Decode(matchingKey.base64).buffer,
+			{ name: "ECDSA", namedCurve: "P-256" },
+			false,
+			["verify"]
+		);
+		// signature 쿼리 파라미터 자체는 base64url 인코딩(Google 문서 예시 기준).
+		const sigBytes = normalizeEcdsaSignature(base64UrlDecode(signature));
+		const encoder = new TextEncoder();
+		const valid = await crypto.subtle.verify(
+			{ name: "ECDSA", hash: "SHA-256" },
+			publicKey,
+			sigBytes,
+			encoder.encode(contentToVerify)
+		);
+		return { valid, reason: valid ? "" : "signature_mismatch" };
+	} catch (_e) {
+		return { valid: false, reason: "verify_error" };
+	}
+}
+
+async function handleAdmobSsv(request, env) {
+	const url = new URL(request.url);
+	const { valid, reason } = await verifyAdmobSignature(url);
+	if (!valid) {
+		return json({ error: "invalid_signature", reason }, 401);
+	}
+
+	// custom_data에 우리 쪽 uid를 실어보낸다(광고 요청 시 클라이언트가 설정) —
+	// AdMob 자체 user_id는 우리 uid 체계와 무관해서 쓰지 않는다. 이건 검증
+	// 실패가 아니라 "지급할 uid를 특정 못 함"이라 4xx로 에러 취급하지 않는다 —
+	// AdMob 콘솔이 콜백 URL을 검증할 때 보내는 테스트 요청엔 custom_data가
+	// 아예 없을 수 있어서(실제 앱이 광고를 요청할 때만 실림), 200으로 정상
+	// 접수했지만 지급은 안 했다고만 알려준다.
+	const uid = String(url.searchParams.get("custom_data") || "").trim();
+	if (uid === "" || uid.length > MAX_UID_LEN) {
+		return json({ ok: true, granted: false, reason: "missing_custom_data" });
+	}
+
+	const date = todayUtc();
+	const row = await env.mosaic_shop.prepare("SELECT count FROM ad_rewards WHERE uid = ?1 AND reward_date = ?2").bind(uid, date).first();
+	const currentCount = row ? row.count : 0;
+	if (currentCount >= AD_REWARD_DAILY_CAP) {
+		return json({ ok: true, granted: false, reason: "daily_cap_reached" });
+	}
+
+	await env.mosaic_shop
+		.prepare(
+			`INSERT INTO ad_rewards (uid, reward_date, count) VALUES (?1, ?2, 1)
+			 ON CONFLICT(uid, reward_date) DO UPDATE SET count = count + 1`
+		)
+		.bind(uid, date)
+		.run();
+	await creditPix(env, uid, AD_REWARD_PIX);
+
+	return json({ ok: true, granted: true, pix_granted: AD_REWARD_PIX, balance: await getBalance(env, uid) });
+}
+
+export default {
+	async fetch(request, env) {
+		const url = new URL(request.url);
+
+		if (request.method === "OPTIONS") {
+			return new Response(null, { headers: CORS_HEADERS });
+		}
+		if (url.pathname === "/health") {
+			return json({ ok: true });
+		}
+		if (url.pathname === "/verify-purchase" && request.method === "POST") {
+			return handleVerifyPurchase(request, env);
+		}
+		if (url.pathname === "/balance" && request.method === "GET") {
+			return handleBalance(request, env);
+		}
+		if (url.pathname === "/entitlements" && request.method === "GET") {
+			return handleEntitlements(request, env);
+		}
+		if (url.pathname === "/reward-token" && request.method === "GET") {
+			return handleRewardToken(request, env);
+		}
+		if (url.pathname === "/claim-reward" && request.method === "POST") {
+			return handleClaimReward(request, env);
+		}
+		if (url.pathname === "/admob-ssv" && request.method === "GET") {
+			return handleAdmobSsv(request, env);
+		}
+		return json({ error: "not_found" }, 404);
+	},
+};

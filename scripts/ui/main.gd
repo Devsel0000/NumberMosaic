@@ -87,12 +87,13 @@ func _build_header() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 
-	var title := UIKit.styled_label("모자이크 챌린지", _colors.text_primary, 22)
+	var title := UIKit.styled_label("데일리모자이크", _colors.text_primary, 22)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(title)
 
 	var leaderboard_button := Button.new()
 	leaderboard_button.text = "리더보드"
+	leaderboard_button.custom_minimum_size = Vector2(96, 36)
 	leaderboard_button.focus_mode = Control.FOCUS_NONE
 	UIKit.apply_flat_button(leaderboard_button, _colors.bg_surface, _colors.text_secondary, 999)
 	leaderboard_button.pressed.connect(_on_leaderboard_pressed)
@@ -145,13 +146,19 @@ func _build_daily_card() -> PanelContainer:
 	content_row.add_theme_constant_override("separation", 14)
 	vbox.add_child(content_row)
 
-	var desc := "%d×%d · 실수 %d회 제한 도전 모드" % [SettingsManager.grid_size, SettingsManager.grid_size, GameManager.mistake_limit]
+	# 데일리 퍼즐은 요일로 난이도가 고정돼 있어서(GameManager.today_daily_preset —
+	# 전 세계가 같은 판을 풀어야 리더보드 비교가 의미 있음) 사용자 개인 설정
+	# (SettingsManager.grid_size)이 아니라 이걸 보여줘야 한다.
+	var daily := GameManager.today_daily_preset()
+	var daily_label: String = DIFFICULTY_INFO[daily["difficulty"]]["label"]
+	var desc := "%d×%d(%s) · 실수 %d회 제한" % [daily["grid_size"], daily["grid_size"], daily_label, GameManager.mistake_limit]
 	var desc_label := UIKit.styled_label(desc, _colors.text_oninverse, 13)
 	desc_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content_row.add_child(desc_label)
 
 	var challenge_button := _build_pill_button("도전하기", _colors.accent, _colors.text_oninverse)
+	challenge_button.custom_minimum_size = Vector2(112, 46)
 	challenge_button.pressed.connect(_on_daily_puzzle_pressed)
 	content_row.add_child(challenge_button)
 
@@ -408,10 +415,12 @@ func _on_difficulty_card_pressed(difficulty: SettingsManager.Difficulty) -> void
 	GameManager.is_daily_puzzle = false
 	var mode := GameManager.GameMode.CHALLENGE if SettingsManager.challenge_mode_default else GameManager.GameMode.NORMAL
 	GameManager.start_new_game(SettingsManager.grid_size, SettingsManager.clue_reveal_ratio, mode, SettingsManager.difficulty)
+	AdManager.add_ad_count_for_difficulty(SettingsManager.difficulty)
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 func _on_daily_puzzle_pressed() -> void:
 	GameManager.start_daily_puzzle()
+	AdManager.add_ad_count_for_difficulty(GameManager.current_difficulty)
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 func _on_settings_pressed() -> void:

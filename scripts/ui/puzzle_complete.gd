@@ -26,6 +26,37 @@ func _ready() -> void:
 	_colors = Palette.current()
 	_build_ui()
 	call_deferred("_play_intro")
+	# game.gd가 완료 시점에 이미 보상 청구를 보내놨다(ShopClient.claim_reward) —
+	# 응답은 이 화면이 뜬 뒤에 도착하므로 여기서 받아서 토스트로 보여준다.
+	# pix_granted가 0이면(이미 오늘 받았거나 실패) 조용히 넘어간다.
+	ShopClient.reward_claimed.connect(_on_reward_claimed)
+
+func _on_reward_claimed(pix_granted: int, _balance: int) -> void:
+	if pix_granted > 0:
+		_show_pix_toast(pix_granted)
+
+func _show_pix_toast(pix: int) -> void:
+	var toast := PanelContainer.new()
+	toast.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.accent, 999))
+	toast.anchor_left = 0.5
+	toast.anchor_right = 0.5
+	toast.anchor_top = 1.0
+	toast.anchor_bottom = 1.0
+	toast.offset_top = -90
+	toast.offset_bottom = -40
+	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		margin.add_theme_constant_override(side, 16)
+	for side in ["margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 10)
+	toast.add_child(margin)
+	margin.add_child(UIKit.styled_label("픽 %d개 획득!" % pix, _colors.text_oninverse, 13))
+	add_child(toast)
+	await get_tree().create_timer(2.0).timeout
+	if is_instance_valid(toast):
+		toast.queue_free()
 
 func _build_ui() -> void:
 	anchor_right = 1.0
