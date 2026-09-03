@@ -7,6 +7,11 @@ extends Control
 # 여기서도 보고 바로 적용할 수 있게 한 것 — 값은 SettingsManager에 그대로 저장).
 # "패키지"/"재화구매" 탭은 실제 결제 백엔드가 없어서, "구매"를 눌러도 결제가
 # 일어나지 않고 준비 중이라는 토스트만 뜬다 — 안 되는 걸 되는 척하지 않기 위함.
+#
+# 예전엔 "패키지" 탭에 스와치 테마 번들 4종이 있었는데, 실제로 존재하지 않는
+# CustomizePresets 색상값을 참조하고 있어서 구매해도 아무 것도 적용되지 않는
+# 죽은 상품이었다(백엔드도 지급을 안 해줌 — purchases 기록만 남기고 끝). 실제
+# 완성하는 대신 통째로 뺐다 — 광고 제거만 이 탭에 남긴다.
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
@@ -20,18 +25,6 @@ const TABS := [
 	{"id": "currency", "label": "재화구매"},
 ]
 
-# docs/design/Shop.dc.html의 예시 데이터를 그대로 옮김. 실제 결제가 없으므로
-# "구매"는 전부 준비 중 토스트로 이어진다.
-# "sku"는 Play Console에 등록할 관리형 상품 ID(아직 미등록 — backend/shop/README.md
-# 참고). IAPManager가 실제 플러그인으로 연동되기 전까진 눌러도 항상 "이용 불가"로
-# 끝난다.
-const BUNDLES := [
-	{"name": "선셋 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#F6C79B", "fill": "#2B2A28", "empty": "#FFF7EE", "badge": "25% 할인", "original": "6,600원", "price": "4,900원", "sku": "bundle_sunset"},
-	{"name": "딥씨 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#1F3A5C", "fill": "#E8836B", "empty": "#D6F0EA", "badge": "", "original": "", "price": "4,900원", "sku": "bundle_deepsea"},
-	{"name": "모노크롬 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#3A3A3A", "fill": "#FFFFFF", "empty": "#BFBFBF", "badge": "", "original": "", "price": "3,900원", "sku": "bundle_monochrome"},
-	{"name": "체리블라썸 테마", "desc": "배경 + 채우기색 + 비우기색", "bg": "#F6DCE4", "fill": "#7A2E3A", "empty": "#FFF9FA", "badge": "NEW", "original": "", "price": "4,900원", "sku": "bundle_cherryblossom"},
-]
-
 # pricing.xlsx의 "유료 픽 구매" 표 그대로 — backend/shop/src/index.js의
 # PIX_AMOUNTS와 반드시 맞춰야 한다.
 const PIX_PACKS := [
@@ -41,11 +34,20 @@ const PIX_PACKS := [
 	{"amount": "2,000 픽", "price": "10,000원", "popular": false, "sku": "pix_2000"},
 ]
 
+# backend/shop/src/index.js의 AD_REMOVAL_SKU/AD_REMOVAL_DAYS와 반드시 맞춰야 한다.
+# 가격은 부가세 포함 3,000원(사업자 확정값).
+const AD_REMOVAL_SKU := "ad_removal_30d"
+const AD_REMOVAL_PRICE := "3,000원"
+const AD_REMOVAL_DAYS := 30
+
 var _colors: Dictionary
 var _tab: String = "single"
 # -1이면 "아직 안 불러옴"(잔액 표시 자리 자체를 숨김) — ShopClient가 배포 안
 # 됐거나 요청이 실패해도 "0픽"이라고 거짓으로 보여주지 않기 위함.
 var _pix_balance: int = -1
+# 광고 제거 활성 여부/만료 시각(unix seconds). fetch_entitlements()로 받아온다.
+var _ad_removed: bool = false
+var _ad_removed_until: int = 0
 # 토스트 전용 레이어. 이 화면은 상태가 바뀔 때마다 자식을 전부 갈아끼우는데,
 # 토스트를 화면에 직접 붙이면 띄우자마자 그 다시 그리기에 휩쓸려 사라졌다
 # (구매 완료/잔액 갱신 토스트가 사실상 안 보였던 원인). 이 레이어만 남긴다.
@@ -57,11 +59,13 @@ func _ready() -> void:
 	IAPManager.purchase_succeeded.connect(_on_purchase_succeeded)
 	IAPManager.purchase_failed.connect(_on_purchase_failed)
 	ShopClient.balance_fetched.connect(_on_balance_fetched)
+	ShopClient.entitlements_fetched.connect(_on_entitlements_fetched)
 	ShopClient.reward_claimed.connect(_on_reward_claimed)
 	ShopClient.purchase_verified.connect(_on_purchase_verified)
 	AdManager.ad_watch_finished.connect(_on_ad_watch_finished)
 	AdManager.ad_watch_failed.connect(_on_ad_watch_failed)
 	ShopClient.fetch_balance(SettingsManager.uid)
+	ShopClient.fetch_entitlements(SettingsManager.uid)
 	_refresh()
 
 func _refresh() -> void:
@@ -198,11 +202,14 @@ func _build_single_tab() -> VBoxContainer:
 func _build_package_tab() -> VBoxContainer:
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 12)
-	for bundle in BUNDLES:
-		vbox.add_child(_build_bundle_card(bundle))
+	vbox.add_child(_build_ad_removal_card())
 	return vbox
 
-func _build_bundle_card(bundle: Dictionary) -> PanelContainer:
+# 활성 상태면 남은 기간을 보여주고 "연장 구매"로, 아니면 "구매"로 문구만
+# 바꾼다 — 둘 다 같은 sku로 IAPManager.purchase()를 부른다. 서버(handleVerifyPurchase)
+# 가 이미 활성 상태에서 또 사면 지금부터가 아니라 "만료 시점부터 30일 연장"으로
+# 처리해주므로 클라이언트는 버튼 문구만 신경 쓰면 된다.
+func _build_ad_removal_card() -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 20))
 
@@ -215,58 +222,46 @@ func _build_bundle_card(bundle: Dictionary) -> PanelContainer:
 	row.add_theme_constant_override("separation", 14)
 	inner_margin.add_child(row)
 
-	var thumb := VBoxContainer.new()
-	thumb.custom_minimum_size = Vector2(56, 56)
-	thumb.add_theme_constant_override("separation", 0)
-	for color_hex in [bundle["bg"], bundle["fill"], bundle["empty"]]:
-		var strip := ColorRect.new()
-		strip.color = Color(color_hex)
-		strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		thumb.add_child(strip)
-	row.add_child(thumb)
+	var icon_wrap := PanelContainer.new()
+	icon_wrap.custom_minimum_size = Vector2(56, 56)
+	icon_wrap.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_base, 14))
+	var icon_center := CenterContainer.new()
+	icon_wrap.add_child(icon_center)
+	var icon_label := UIKit.styled_label("✕", _colors.accent, 22)
+	UIKit.pin_default_font(icon_label)
+	icon_center.add_child(icon_label)
+	row.add_child(icon_wrap)
 
 	var text_vbox := VBoxContainer.new()
 	text_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text_vbox.add_theme_constant_override("separation", 6)
 	row.add_child(text_vbox)
 
-	var name_row := HBoxContainer.new()
-	name_row.add_theme_constant_override("separation", 6)
-	name_row.add_child(UIKit.styled_label(bundle["name"], _colors.text_primary, 14))
-	if bundle["badge"] != "":
-		var badge := PanelContainer.new()
-		badge.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.accent, 999))
-		var badge_margin := MarginContainer.new()
-		for side in ["margin_left", "margin_right"]:
-			badge_margin.add_theme_constant_override(side, 7)
-		for side in ["margin_top", "margin_bottom"]:
-			badge_margin.add_theme_constant_override(side, 2)
-		badge.add_child(badge_margin)
-		badge_margin.add_child(UIKit.styled_label(bundle["badge"], _colors.text_oninverse, 10))
-		name_row.add_child(badge)
-	text_vbox.add_child(name_row)
+	text_vbox.add_child(UIKit.styled_label("광고 제거", _colors.text_primary, 14))
 
-	text_vbox.add_child(UIKit.styled_label(bundle["desc"], _colors.text_secondary, 11))
+	var desc_text := "%d일간 전면광고가 뜨지 않아요" % AD_REMOVAL_DAYS
+	if _ad_removed:
+		desc_text = "적용 중 · D-%d" % _days_left(_ad_removed_until)
+	text_vbox.add_child(UIKit.styled_label(desc_text, _colors.text_secondary, 11))
 
 	var price_row := HBoxContainer.new()
-	var price_group := HBoxContainer.new()
-	price_group.add_theme_constant_override("separation", 6)
-	price_group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if bundle["original"] != "":
-		var original_label := UIKit.styled_label(bundle["original"], _colors.text_secondary, 11)
-		price_group.add_child(original_label)
-	price_group.add_child(UIKit.styled_label(bundle["price"], _colors.text_primary, 14))
-	price_row.add_child(price_group)
+	var price_label := UIKit.styled_label(AD_REMOVAL_PRICE, _colors.text_primary, 14)
+	price_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	price_row.add_child(price_label)
 
 	var buy_button := Button.new()
-	buy_button.text = "구매"
+	buy_button.text = "연장 구매" if _ad_removed else "구매"
 	buy_button.focus_mode = Control.FOCUS_NONE
 	UIKit.apply_flat_button(buy_button, _colors.accent, _colors.text_oninverse, 999)
-	buy_button.pressed.connect(_on_purchase_pressed.bind(bundle["sku"]))
+	buy_button.pressed.connect(_on_purchase_pressed.bind(AD_REMOVAL_SKU))
 	price_row.add_child(buy_button)
 	text_vbox.add_child(price_row)
 
 	return panel
+
+func _days_left(expires_at: int) -> int:
+	var now := int(Time.get_unix_time_from_system())
+	return maxi(0, ceili(float(expires_at - now) / 86400.0))
 
 # ---------- 재화구매 탭 ----------
 
@@ -431,12 +426,20 @@ func _on_purchase_verified(success: bool, balance: int) -> void:
 	if success:
 		_pix_balance = balance
 		_show_toast("구매가 완료됐어요.")
+		# 광고 제거를 샀다면 balance는 안 바뀌지만(픽을 안 주는 상품) 만료일은
+		# 바뀌었을 것이므로 다시 받아온다.
+		ShopClient.fetch_entitlements(SettingsManager.uid)
 		_refresh()
 	else:
 		_show_toast("구매 확인에 실패했어요. 잠시 후 다시 시도해주세요.")
 
 func _on_balance_fetched(balance: int) -> void:
 	_pix_balance = balance
+	_refresh()
+
+func _on_entitlements_fetched(result: Dictionary) -> void:
+	_ad_removed = bool(result.get("ad_removed", false))
+	_ad_removed_until = int(result.get("ad_removed_until", 0) if result.get("ad_removed_until") != null else 0)
 	_refresh()
 
 func _on_reward_claimed(pix_granted: int, balance: int) -> void:

@@ -36,8 +36,7 @@
   Console에 앱 등록 + 아래 ID 그대로 관리형 상품 등록(`shop.gd`의 `sku` 값과
   반드시 일치해야 함):
   `pix_100`, `pix_400`, `pix_800`, `pix_2000`(젬팩 → 이제 픽팩),
-  `bundle_sunset`, `bundle_deepsea`, `bundle_monochrome`, `bundle_cherryblossom`,
-  `ad_removal_30d`
+  `ad_removal_30d`(30일, 부가세 포함 3,000원)
   ③ 아래 "Google 서비스 계정 연결"
 - **광고 보상**: ① Android Export에 AdMob 플러그인 설치
   (`scripts/autoload/AdManager.gd` — 마찬가지로 스텁) ② AdMob 계정 생성,
@@ -87,8 +86,6 @@ npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
 - 같은 `purchase_token`이 이미 처리됐으면 재지급 없이 현재 잔액만 반환(`already_processed: true`).
 - `sku`가 `pix_*`(src/index.js의 `PIX_AMOUNTS`)면 검증 후 지급 — **그 uid가 이
   sku를 처음 사는 거면 2배** 지급(pricing.xlsx "첫 구매 시 두배").
-- `sku`가 번들(`bundle_*`)이면 픽은 지급하지 않고 구매 기록만 남긴다(소유 여부 조회
-  API는 아직 없음 — 필요해지면 `GET /purchases?uid=`를 추가).
 - `sku`가 `ad_removal_30d`면 픽 대신 `ad_removal` 테이블의 만료 시각을 30일
   연장한다(이미 활성 상태면 지금부터가 아니라 만료 시점부터 +30일).
 - 응답: `{ ok: true, pix_granted, balance }` 또는 `{ error: "..." }`

@@ -22,22 +22,18 @@
 //   GET  /admob-ssv         (AdMob가 직접 호출 — 사람이 호출하는 API 아님)
 
 // sku -> 지급할 픽 개수. shop.gd의 PIX_PACKS와 반드시 맞춰야 한다.
+//
+// 이 값이 예전엔 pix_300/550/1200/2600으로 클라이언트(pix_100/400/800/2000)와
+// 완전히 다른 sku를 쓰고 있었다 — 클라이언트가 실제로 보내는 sku는 여기 하나도
+// 없어서(pix_100만 우연히 겹침) 나머지 세 상품은 결제해도 unknown_sku로
+// 거부되거나(등록 전이라 지금은 도달 전이지만) 지급량이 클라이언트 표시가와
+// 완전히 다르게 나갈 뻔했다.
 const PIX_AMOUNTS = {
 	pix_100: 100,
-	pix_300: 300,
-	pix_550: 550,
-	pix_1200: 1200,
-	pix_2600: 2600,
+	pix_400: 400,
+	pix_800: 800,
+	pix_2000: 2000,
 };
-
-// 테마 번들은 픽을 지급하지 않고 구매 기록만 남긴다(클라이언트가 GET /balance
-// 대신 별도의 "내 구매 목록" 조회로 번들 소유 여부를 확인하는 건 향후 확장).
-const KNOWN_BUNDLE_SKUS = new Set([
-	"bundle_sunset",
-	"bundle_deepsea",
-	"bundle_monochrome",
-	"bundle_cherryblossom",
-]);
 
 const AD_REMOVAL_SKU = "ad_removal_30d";
 const AD_REMOVAL_DAYS = 30;
@@ -296,7 +292,7 @@ async function handleVerifyPurchase(request, env) {
 	if (uid === "" || sku === "" || token === "") {
 		return json({ error: "missing_fields" }, 400);
 	}
-	if (!PIX_AMOUNTS.hasOwnProperty(sku) && !KNOWN_BUNDLE_SKUS.has(sku) && sku !== AD_REMOVAL_SKU) {
+	if (!PIX_AMOUNTS.hasOwnProperty(sku) && sku !== AD_REMOVAL_SKU) {
 		return json({ error: "unknown_sku" }, 400);
 	}
 
