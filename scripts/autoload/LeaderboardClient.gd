@@ -16,6 +16,9 @@ signal daily_fetch_failed
 const BASE_URL := "https://mosaic-leaderboard.chzzkdevsel.workers.dev"
 const TIMEOUT_SECONDS := 8.0
 const RESULT_LIMIT := 50
+# 서버의 위생 검사 상한과 같은 값. 광고 이어하기를 계속하면 누적 실수가 이론상
+# 무한히 늘 수 있는데, 그 값을 그대로 보내면 400으로 제출 자체가 실패한다.
+const MAX_SUBMITTED_MISTAKES := 99
 
 # 데일리 퍼즐의 시드/난이도/격자 크기는 이제 서버가 정한다(GET /daily). 예전엔
 # 클라이언트가 날짜에서 직접 시드(YYYYMMDD)를 만들었는데, 그러면
@@ -91,7 +94,7 @@ func submit_score(puzzle_date: String, elapsed_seconds: float, mistake_count: in
 		"nickname": SettingsManager.nickname,
 		"puzzle_date": puzzle_date,
 		"elapsed_seconds": elapsed_seconds,
-		"mistake_count": mistake_count,
+		"mistake_count": clampi(mistake_count, 0, MAX_SUBMITTED_MISTAKES),
 		"token": _token,
 	}
 	# 토큰은 1회용이다. 서버가 nonce를 소비하므로 재사용해봐야 already_submitted만

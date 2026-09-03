@@ -107,12 +107,10 @@ func _build_shell() -> void:
 # 설정이 바뀔 때마다 이것만 다시 부른다 — 미리보기 자리와 스크롤 내용물만
 # 갈아끼우고 뼈대는 그대로 둔다.
 func _refresh_dynamic() -> void:
-	for child in _preview_slot.get_children():
-		child.queue_free()
+	UIKit.clear_children(_preview_slot)
 	_preview_slot.add_child(_build_preview_card())
 
-	for child in _content.get_children():
-		child.queue_free()
+	UIKit.clear_children(_content)
 
 	_content.add_child(_build_saved_skins_section())
 

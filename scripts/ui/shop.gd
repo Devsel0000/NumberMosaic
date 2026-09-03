@@ -46,8 +46,14 @@ var _tab: String = "single"
 # -1이면 "아직 안 불러옴"(잔액 표시 자리 자체를 숨김) — ShopClient가 배포 안
 # 됐거나 요청이 실패해도 "0픽"이라고 거짓으로 보여주지 않기 위함.
 var _pix_balance: int = -1
+# 토스트 전용 레이어. 이 화면은 상태가 바뀔 때마다 자식을 전부 갈아끼우는데,
+# 토스트를 화면에 직접 붙이면 띄우자마자 그 다시 그리기에 휩쓸려 사라졌다
+# (구매 완료/잔액 갱신 토스트가 사실상 안 보였던 원인). 이 레이어만 남긴다.
+var _toast_layer: CanvasLayer
 
 func _ready() -> void:
+	_toast_layer = CanvasLayer.new()
+	add_child(_toast_layer)
 	IAPManager.purchase_succeeded.connect(_on_purchase_succeeded)
 	IAPManager.purchase_failed.connect(_on_purchase_failed)
 	ShopClient.balance_fetched.connect(_on_balance_fetched)
@@ -59,8 +65,7 @@ func _ready() -> void:
 	_refresh()
 
 func _refresh() -> void:
-	for child in get_children():
-		child.queue_free()
+	UIKit.clear_children(self, _toast_layer)
 	_colors = Palette.current()
 	_build_ui()
 
@@ -377,27 +382,7 @@ func _build_pix_card(pack: Dictionary) -> Button:
 # ---------- 공통 ----------
 
 func _show_toast(text: String) -> void:
-	var toast := PanelContainer.new()
-	toast.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_inverse, 999))
-	toast.anchor_left = 0.5
-	toast.anchor_right = 0.5
-	toast.anchor_top = 1.0
-	toast.anchor_bottom = 1.0
-	toast.offset_top = -90
-	toast.offset_bottom = -40
-	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var margin := MarginContainer.new()
-	for side in ["margin_left", "margin_right"]:
-		margin.add_theme_constant_override(side, 16)
-	for side in ["margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 10)
-	toast.add_child(margin)
-	margin.add_child(UIKit.styled_label(text, _colors.text_oninverse, 12))
-	add_child(toast)
-	await get_tree().create_timer(TOAST_SECONDS).timeout
-	if is_instance_valid(toast):
-		toast.queue_free()
+	UIKit.show_toast(_toast_layer, _colors, text, TOAST_SECONDS)
 
 func _on_tab_selected(id: String) -> void:
 	_tab = id

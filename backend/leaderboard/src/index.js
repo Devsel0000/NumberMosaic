@@ -13,7 +13,11 @@
 
 const MAX_ELAPSED_SECONDS = 7200; // 2시간 — 이보다 오래 걸렸다는 제출은 비정상으로 간주
 const MIN_ELAPSED_SECONDS = 1;
-const MAX_MISTAKES = 5; // GameManager.mistake_limit과 동일
+// 제출되는 mistake_count는 "남은 목숨"이 아니라 그 판에서 실제로 저지른 실수의
+// 총합(GameManager.total_mistakes)이다. 광고로 "이어하기"를 할 때마다 목숨은
+// 5회 제한으로 되돌아가지만 누적 실수는 계속 쌓이므로, 5로 막으면 이어하기를 한
+// 사람의 정직한 제출이 거부된다. 상한은 "이 이상은 비정상"이라는 위생 검사용.
+const MAX_MISTAKES = 99;
 const MAX_NICKNAME_LEN = 20;
 const MAX_UID_LEN = 64;
 const MAX_REASON_LEN = 200;

@@ -547,8 +547,7 @@ func _compute_cell_size(grid_size: int) -> int:
 
 func _build_grid() -> void:
 	var puzzle := GameManager.current_puzzle
-	for child in grid_container.get_children():
-		child.queue_free()
+	UIKit.clear_children(grid_container)
 	cell_buttons.clear()
 
 	grid_container.columns = puzzle.size
@@ -716,27 +715,7 @@ func _on_check_pressed() -> void:
 	_show_toast("%d / %d칸 일치 — 계속 풀어보세요" % [correct, total])
 
 func _show_toast(text: String) -> void:
-	var toast := PanelContainer.new()
-	toast.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_inverse, 999))
-	toast.anchor_left = 0.5
-	toast.anchor_right = 0.5
-	toast.anchor_top = 1.0
-	toast.anchor_bottom = 1.0
-	toast.offset_top = -160
-	toast.offset_bottom = -110
-	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var margin := MarginContainer.new()
-	for side in ["margin_left", "margin_right"]:
-		margin.add_theme_constant_override(side, 16)
-	for side in ["margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 10)
-	toast.add_child(margin)
-	margin.add_child(UIKit.styled_label(text, _colors.text_oninverse, 12))
-	add_child(toast)
-	await get_tree().create_timer(TOAST_SECONDS).timeout
-	if is_instance_valid(toast):
-		toast.queue_free()
+	UIKit.show_toast(self, _colors, text, TOAST_SECONDS, 160.0)
 
 func _set_tool(tool_mode: ToolMode, memo_color: int) -> void:
 	current_tool = tool_mode
@@ -819,7 +798,7 @@ func _on_puzzle_completed(_elapsed_seconds: float) -> void:
 	if GameManager.is_daily_puzzle:
 		# "지금 날짜"가 아니라 이 판이 속한 데일리 날짜로 제출한다 — UTC 자정을
 		# 걸쳐서 푼 경우 지금 날짜는 이미 다음 날이라 토큰과 안 맞는다.
-		LeaderboardClient.submit_score(GameManager.daily_date, GameManager.elapsed_seconds, GameManager.mistake_count)
+		LeaderboardClient.submit_score(GameManager.daily_date, GameManager.elapsed_seconds, GameManager.total_mistakes)
 		ShopClient.claim_reward("daily_challenge", GameManager.current_difficulty)
 	elif GameManager.current_mode == GameManager.GameMode.NORMAL:
 		ShopClient.claim_reward("normal_mode", GameManager.current_difficulty)

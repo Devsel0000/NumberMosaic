@@ -17,8 +17,16 @@ signal generation_finished
 var current_puzzle: PuzzleModel
 var current_mode: GameMode = GameMode.NORMAL
 var current_difficulty: SettingsManager.Difficulty = SettingsManager.Difficulty.NORMAL
+# 남은 목숨 계산용. 광고로 "이어하기"를 하면 CONTINUE_MISTAKE_COUNT로 되돌아간다.
 var mistake_count: int = 0
 var mistake_limit: int = 5
+# 이 판에서 실제로 저지른 실수의 총합. 이어하기로도 절대 줄어들지 않는다.
+#
+# mistake_count는 "목숨"이라 광고를 보면 3으로 리셋되는데, 예전엔 그 값을 그대로
+# 리더보드에 제출해서 실제로 8번 틀린 사람이 "실수 3"으로 올라갔다. 순위는 시간
+# 순이라 등수 자체는 안 바뀌지만, 표시되는 숫자가 사실과 달랐다.
+# 이제 제출·기록에는 이 누적값을 쓴다.
+var total_mistakes: int = 0
 var elapsed_seconds: float = 0.0
 
 # 데일리 퍼즐 여부와 그 판이 속한 날짜("YYYYMMDD", UTC). 리더보드 제출은 "지금
@@ -72,6 +80,7 @@ func begin_new_game(
 	is_daily_puzzle = p_daily_date != ""
 	daily_date = p_daily_date
 	mistake_count = 0
+	total_mistakes = 0
 	elapsed_seconds = 0.0
 	_undo_stack.clear()
 	current_puzzle = null
@@ -120,6 +129,7 @@ func _reset_progress() -> void:
 			current_puzzle.cell_states[y][x] = CellState.EMPTY
 			current_puzzle.memo_colors[y][x] = -1
 	mistake_count = 0
+	total_mistakes = 0
 	elapsed_seconds = 0.0
 	_undo_stack.clear()
 
@@ -202,6 +212,7 @@ func undo() -> Vector2i:
 
 func _register_mistake(x: int, y: int) -> void:
 	mistake_count += 1
+	total_mistakes += 1
 	mistake_made.emit(mistake_count, x, y)
 	if mistake_count >= mistake_limit:
 		game_over.emit(mistake_count)

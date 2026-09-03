@@ -37,12 +37,39 @@ static func styled_label(text: String, color: Color, font_size: int) -> Label:
 static func pin_default_font(control: Control) -> void:
 	control.add_theme_font_override("font", ThemeDB.fallback_font)
 
-# 화면 하단에 잠깐 떠올랐다 사라지는 알림. parent에 직접 붙이므로, 상태가 바뀔
-# 때마다 자식을 전부 지우고 다시 그리는 화면에서는 _refresh() "뒤에" 호출해야
-# 토스트가 같이 지워지지 않는다.
-static func show_toast(parent: Node, colors: Dictionary, text: String, seconds: float = 1.6, bottom_offset: float = 90.0) -> void:
+# 상태가 바뀔 때마다 화면을 통째로 다시 그리는 패턴에서 옛 자식들을 치운다.
+#
+# queue_free()만 부르면 실제 삭제가 프레임 끝으로 미뤄져서, 그 사이 새로 만든
+# UI와 옛 UI가 한 프레임 동안 겹쳐 그려진다(전부 전체 화면 앵커라 깜빡임으로
+# 보였다). remove_child()로 트리에서 먼저 떼고 나서 free를 예약하면 그 프레임에
+# 이미 안 그려진다.
+#
+# keep에 넘긴 노드는 남긴다 — 토스트 레이어처럼 다시 그리기와 무관하게 살아
+# 있어야 하는 것들.
+static func clear_children(node: Node, keep: Node = null) -> void:
+	for child in node.get_children():
+		if child == keep:
+			continue
+		node.remove_child(child)
+		child.queue_free()
+
+# 화면 하단에 잠깐 떠올랐다 사라지는 알림.
+#
+# 주의: 상태가 바뀔 때마다 자식을 전부 지우고 다시 그리는 화면에서는 토스트를
+# 그 화면에 직접 붙이면 안 된다 — 띄우자마자 다시 그리기에 휩쓸려 사라진다.
+# 그런 화면은 CanvasLayer를 하나 만들어 두고(clear_children의 keep으로 보호)
+# 그걸 parent로 넘긴다.
+static func show_toast(
+	parent: Node,
+	colors: Dictionary,
+	text: String,
+	seconds: float = 1.6,
+	bottom_offset: float = 90.0,
+	bg: Variant = null
+) -> void:
 	var toast := PanelContainer.new()
-	toast.add_theme_stylebox_override("panel", panel_style(colors.bg_inverse, 999))
+	var bg_color: Color = bg if bg != null else colors.bg_inverse
+	toast.add_theme_stylebox_override("panel", panel_style(bg_color, 999))
 	toast.anchor_left = 0.5
 	toast.anchor_right = 0.5
 	toast.anchor_top = 1.0

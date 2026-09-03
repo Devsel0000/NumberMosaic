@@ -26,8 +26,12 @@ var _date_tabs: Array = []
 var _selected_index: int = 0
 var _state: LoadState = LoadState.UNCONFIGURED
 var _result: Dictionary = {}
+# 화면을 통째로 다시 그려도 살아남아야 하는 토스트 전용 레이어.
+var _toast_layer: CanvasLayer
 
 func _ready() -> void:
+	_toast_layer = CanvasLayer.new()
+	add_child(_toast_layer)
 	_colors = Palette.current()
 	_date_tabs = _build_date_tabs()
 	LeaderboardClient.scores_fetched.connect(_on_scores_fetched)
@@ -81,8 +85,7 @@ func _on_fetch_failed() -> void:
 	_rebuild()
 
 func _rebuild() -> void:
-	for child in get_children():
-		child.queue_free()
+	UIKit.clear_children(self, _toast_layer)
 	_build_ui()
 
 func _build_ui() -> void:
@@ -320,27 +323,7 @@ func _on_report_finished(success: bool) -> void:
 	_show_toast("신고했어요. 확인 후 조치할게요." if success else "신고에 실패했어요. 다시 시도해주세요.")
 
 func _show_toast(text: String) -> void:
-	var toast := PanelContainer.new()
-	toast.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_inverse, 999))
-	toast.anchor_left = 0.5
-	toast.anchor_right = 0.5
-	toast.anchor_top = 1.0
-	toast.anchor_bottom = 1.0
-	toast.offset_top = -90
-	toast.offset_bottom = -40
-	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var margin := MarginContainer.new()
-	for side in ["margin_left", "margin_right"]:
-		margin.add_theme_constant_override(side, 16)
-	for side in ["margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 10)
-	toast.add_child(margin)
-	margin.add_child(UIKit.styled_label(text, _colors.text_oninverse, 12))
-	add_child(toast)
-	await get_tree().create_timer(1.6).timeout
-	if is_instance_valid(toast):
-		toast.queue_free()
+	UIKit.show_toast(_toast_layer, _colors, text)
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)

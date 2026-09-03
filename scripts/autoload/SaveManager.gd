@@ -14,6 +14,7 @@ func save_current_game() -> void:
 		"mode": GameManager.current_mode,
 		"difficulty": GameManager.current_difficulty,
 		"mistake_count": GameManager.mistake_count,
+		"total_mistakes": GameManager.total_mistakes,
 		"elapsed_seconds": GameManager.elapsed_seconds,
 		"is_daily_puzzle": GameManager.is_daily_puzzle,
 		# 이어하기로 데일리를 마저 푼 뒤 제출할 때 쓸 날짜. 없으면 데일리로
@@ -55,6 +56,8 @@ func load_saved_game() -> bool:
 	GameManager.current_mode = state_dict.get("mode", GameManager.GameMode.NORMAL)
 	GameManager.current_difficulty = state_dict.get("difficulty", SettingsManager.Difficulty.NORMAL)
 	GameManager.mistake_count = state_dict.get("mistake_count", 0)
+	# 예전 세이브 파일엔 없다 — 그 경우 남은 목숨 기준값으로 시작한다.
+	GameManager.total_mistakes = state_dict.get("total_mistakes", GameManager.mistake_count)
 	GameManager.elapsed_seconds = state_dict.get("elapsed_seconds", 0.0)
 	GameManager.daily_date = String(state_dict.get("daily_date", ""))
 	# 날짜를 모르면 리더보드에 제출할 수 없으므로 데일리로 이어가지 않는다

@@ -45,11 +45,61 @@ var avatar_color_id: String = "sand"
 var uid: String = ""
 
 func _ready() -> void:
+	set_process(false)
 	load_settings()
 	if uid == "":
-		uid = "%04d-%04d" % [randi() % 10000, randi() % 10000]
+		uid = _generate_uid()
 		save_settings()
 	apply_font()
+
+# 기기 고유 ID. 예전엔 "%04d-%04d"(10^8 가지)라 생일 문제로 10만 명이면 39%
+# 확률로 누군가 겹쳤다 — uid가 겹치면 리더보드 기록도 픽 잔액도 공유돼버린다.
+# 이제 128비트 난수를 쓴다(현실적으로 절대 안 겹침).
+#
+# 이미 발급받은 uid는 그대로 둔다 — 서버의 잔액/기록이 uid에 묶여 있어서
+# 바꾸면 기존 사용자의 데이터가 통째로 끊긴다. 새로 설치하는 기기부터 새 형식.
+func _generate_uid() -> String:
+	var crypto := Crypto.new()
+	return crypto.generate_random_bytes(16).hex_encode()
+
+# ---------- 저장 디바운스 ----------
+#
+# 슬라이더(격자 크기/단서 비율)는 드래그하는 동안 value_changed가 초당 수십 번
+# 날아오는데, 예전엔 그때마다 ConfigFile을 디스크에 썼다. 모바일에서 불필요한
+# I/O가 심해서, 마지막 변경 후 잠깐 잠잠해지면 한 번만 저장하도록 모았다.
+const SAVE_DEBOUNCE_SECONDS := 0.4
+
+var _save_pending: bool = false
+var _save_countdown: float = 0.0
+
+# 곧 저장해달라는 요청. 연달아 불러도 마지막 것 기준으로 한 번만 저장된다.
+func request_save() -> void:
+	_save_pending = true
+	_save_countdown = SAVE_DEBOUNCE_SECONDS
+	set_process(true)
+
+# 밀린 저장이 있으면 지금 즉시 쓴다. 화면을 벗어나거나 앱이 내려갈 때 호출해서
+# 마지막 조작이 유실되지 않게 한다.
+func flush_pending_save() -> void:
+	if _save_pending:
+		_save_pending = false
+		set_process(false)
+		save_settings()
+
+func _process(delta: float) -> void:
+	if not _save_pending:
+		set_process(false)
+		return
+	_save_countdown -= delta
+	if _save_countdown <= 0.0:
+		flush_pending_save()
+
+# 앱이 백그라운드로 내려가거나 종료될 때는 디바운스를 기다리지 않는다 —
+# 모바일은 백그라운드에서 그대로 죽을 수 있어서 여기서 안 쓰면 유실된다.
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_EXIT_TREE:
+			flush_pending_save()
 
 # 프리셋(쉬움/보통/어려움)을 선택하면 grid_size/clue_reveal_ratio를 그 값으로 맞춘다.
 # CUSTOM은 현재 grid_size/clue_reveal_ratio를 그대로 유지(사용자가 직접 조절).
@@ -99,14 +149,19 @@ func delete_saved_skin(index: int) -> void:
 func apply_font() -> void:
 	var preset := CustomizePresets.find(CustomizePresets.FONTS, font_id)
 	var file: String = preset["file"]
+	# 파일이 없거나("기본" 프리셋) 로드에 실패하면 항상 엔진 기본 폰트로 되돌린다.
+	# 예전엔 파일이 없을 때 그냥 return해서, 세리프 → (파일 없는) 필기체로 바꾸면
+	# 세리프가 그대로 남아 "고른 것과 다른 폰트"가 계속 적용돼 있었다.
 	if file == "":
 		get_tree().root.theme = null
 		return
 	var path := "res://assets/fonts/%s" % file
 	if not ResourceLoader.exists(path):
+		get_tree().root.theme = null
 		return
 	var font: Font = load(path)
 	if font == null:
+		get_tree().root.theme = null
 		return
 	var theme := Theme.new()
 	theme.default_font = font

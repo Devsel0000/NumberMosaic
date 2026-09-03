@@ -202,6 +202,8 @@ func _on_watch_ad_pressed() -> void:
 	AdManager.add_ad_count(30)
 	AdManager.show_rewarded_ad()
 
+# 목숨(mistake_count)만 되돌린다. 누적 실수(total_mistakes)는 그대로 둬서
+# 리더보드에는 실제로 틀린 횟수가 정직하게 올라가게 한다.
 func _on_ad_watch_finished() -> void:
 	GameManager.mistake_count = CONTINUE_MISTAKE_COUNT
 	get_tree().change_scene_to_file(GAME_SCENE)

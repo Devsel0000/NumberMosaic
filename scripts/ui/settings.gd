@@ -17,8 +17,7 @@ func _ready() -> void:
 	_refresh()
 
 func _refresh() -> void:
-	for child in get_children():
-		child.queue_free()
+	UIKit.clear_children(self)
 	_colors = Palette.current()
 	_build_ui()
 
@@ -242,6 +241,10 @@ func _confirm_twice(message_1: String, message_2: String) -> bool:
 		return false
 	return await _show_confirm(message_2)
 
+# 이 화면을 벗어나기 전에 밀린 슬라이더 저장을 확실히 디스크에 쓴다.
+func _exit_tree() -> void:
+	SettingsManager.flush_pending_save()
+
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
 
@@ -256,13 +259,15 @@ func _on_custom_toggle_pressed(pressed: bool) -> void:
 	SettingsManager.save_settings()
 	_refresh()
 
+# 슬라이더는 드래그하는 동안 초당 수십 번 불린다. 값은 즉시 반영하되 디스크
+# 쓰기는 SettingsManager가 모아서 한 번만 한다(request_save).
 func _on_grid_size_changed(value: float) -> void:
 	SettingsManager.grid_size = clampi(int(value), SettingsManager.MIN_GRID_SIZE, SettingsManager.MAX_GRID_SIZE)
-	SettingsManager.save_settings()
+	SettingsManager.request_save()
 
 func _on_clue_reveal_changed(value: float) -> void:
 	SettingsManager.clue_reveal_ratio = clampf(value, 0.0, 1.0)
-	SettingsManager.save_settings()
+	SettingsManager.request_save()
 
 # Q-02 결정: 진행 중인 퍼즐이 있을 때 도전 모드 기본값을 바꾸면, 이중 확인 후
 # 진행 중인 판을 초기화한다(실수로 우연히 초기화되는 일이 없도록).

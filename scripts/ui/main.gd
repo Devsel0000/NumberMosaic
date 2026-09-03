@@ -31,15 +31,18 @@ var _profile_editing: bool = false
 var _nickname_draft: String = ""
 # 데일리 시드를 서버에서 받아오는 중 — 버튼을 잠그고 표시를 바꾼다.
 var _daily_loading: bool = false
+# 화면을 통째로 다시 그려도 살아남아야 하는 토스트 전용 레이어.
+var _toast_layer: CanvasLayer
 
 func _ready() -> void:
+	_toast_layer = CanvasLayer.new()
+	add_child(_toast_layer)
 	LeaderboardClient.daily_fetched.connect(_on_daily_fetched)
 	LeaderboardClient.daily_fetch_failed.connect(_on_daily_fetch_failed)
 	_refresh()
 
 func _refresh() -> void:
-	for child in get_children():
-		child.queue_free()
+	UIKit.clear_children(self, _toast_layer)
 	_colors = Palette.current()
 	_build_ui()
 
@@ -447,9 +450,8 @@ func _on_daily_fetched(info: Dictionary) -> void:
 
 func _on_daily_fetch_failed() -> void:
 	_daily_loading = false
-	# _refresh()가 자식을 전부 지우므로 토스트는 반드시 그 뒤에 띄운다.
 	_refresh()
-	UIKit.show_toast(self, _colors, "오늘의 데일리 퍼즐을 불러오지 못했어요. 네트워크 상태를 확인해주세요.", 2.4)
+	UIKit.show_toast(_toast_layer, _colors, "오늘의 데일리 퍼즐을 불러오지 못했어요. 네트워크 상태를 확인해주세요.", 2.4)
 
 func _on_settings_pressed() -> void:
 	get_tree().change_scene_to_file(SETTINGS_SCENE)
