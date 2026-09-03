@@ -50,6 +50,31 @@ function json(data, status = 200) {
 	});
 }
 
+// ---------- 요청 한도(rate limit) ----------
+//
+// 이전까지 막았던 건 "조작"(무한 재화, 순위 위조)이고, 이건 "물량"(D1 쓰기
+// 한도·Workers 요청 한도 소진)이다. 계정이 없어서 uid는 클라이언트가 마음대로
+// 새로 만들 수 있어 신뢰할 수 있는 식별자가 아니므로, cf-connecting-ip(요청을
+// 실제로 보낸 IP — Cloudflare가 검증해서 넣어주는 헤더라 스푸핑 불가)를 키로
+// 쓴다. 바인딩이 없으면(로컬 개발 중 이 기능을 지원하지 않는 wrangler 버전 등)
+// 조용히 통과시킨다 — 한도 체크는 가용성을 지키기 위한 부가 방어이지, 없다고
+// 요청 자체를 막을 이유는 아니다.
+async function checkRateLimit(env, binding, request) {
+	const limiter = env[binding];
+	if (!limiter) return true;
+	const ip = request.headers.get("cf-connecting-ip") || "unknown";
+	try {
+		const { success } = await limiter.limit({ key: `${binding}:${ip}` });
+		return success;
+	} catch (_e) {
+		return true;
+	}
+}
+
+function tooManyRequests() {
+	return json({ error: "rate_limited" }, 429);
+}
+
 // ---------- 날짜 ----------
 
 function todayUtc() {
@@ -426,15 +451,21 @@ export default {
 			return json({ ok: true });
 		}
 		if (url.pathname === "/daily" && request.method === "GET") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_LENIENT", request))) return tooManyRequests();
 			return handleDaily(request, env);
 		}
 		if (url.pathname === "/scores" && request.method === "POST") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
 			return handleSubmit(request, env);
 		}
 		if (url.pathname === "/scores" && request.method === "GET") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_LENIENT", request))) return tooManyRequests();
 			return handleQuery(request, env);
 		}
 		if (url.pathname === "/report" && request.method === "POST") {
+			// 유일하게 계속 새 행이 쌓이는(dedup은 있지만 그 전에 매번 D1 조회 +
+			// INSERT가 나감) 쓰기 경로라 가장 낮은 한도를 건다.
+			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
 			return handleReport(request, env);
 		}
 		return json({ error: "not_found" }, 404);

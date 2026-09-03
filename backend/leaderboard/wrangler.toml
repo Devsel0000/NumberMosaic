@@ -8,3 +8,25 @@ compatibility_date = "2024-11-01"
 binding = "mosaic_leaderboard"
 database_name = "mosaic-leaderboard"
 database_id = "d0ded4b3-a277-4494-947b-94943ca2a53f"
+
+# Cloudflare Workers Rate Limiting API 바인딩. 계정 시스템이 없어서 uid는
+# 클라이언트가 마음대로 새로 만들 수 있으므로(rotating uid로 우회 가능) IP를
+# 키로 쓴다 — Cloudflare 문서는 보통 IP 대신 안정적인 식별자를 권장하지만,
+# 여기선 "믿을 수 있는 식별자" 자체가 없어서(계정이 없음) IP가 그나마 가장
+# 우회하기 어려운 신호다. CGNAT로 여러 사용자가 같은 IP를 공유하면 오탐이
+# 생길 수 있지만, 이 프로젝트 규모의 정상 트래픽량에서는 문제가 되지 않을
+# 만큼 한도를 넉넉히 잡았다(src/index.js의 checkRateLimit 참고).
+# period는 10 또는 60만 가능(Cloudflare 제약).
+[[ratelimits]]
+name = "RATE_LIMITER_STRICT"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[ratelimits]]
+name = "RATE_LIMITER_LENIENT"
+namespace_id = "1002"
+  [ratelimits.simple]
+  limit = 30
+  period = 60

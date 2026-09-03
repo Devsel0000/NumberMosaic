@@ -7,6 +7,23 @@ binding = "mosaic_shop"
 database_name = "mosaic-shop"
 database_id = "d754096d-377a-4b46-b383-d27c934de2c0"
 
+# Cloudflare Workers Rate Limiting API 바인딩. leaderboard/wrangler.toml과
+# 같은 이유로 IP를 키로 쓴다 — backend/leaderboard/wrangler.toml의 주석 참고.
+# period는 10 또는 60만 가능(Cloudflare 제약).
+[[ratelimits]]
+name = "RATE_LIMITER_STRICT"
+namespace_id = "2001"
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[ratelimits]]
+name = "RATE_LIMITER_LENIENT"
+namespace_id = "2002"
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
 [vars]
 # Play Console의 앱 패키지명 (예: "com.example.mosaicchallenge").
 PACKAGE_NAME = "REPLACE_WITH_ANDROID_PACKAGE_NAME"

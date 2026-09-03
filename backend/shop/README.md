@@ -135,6 +135,24 @@ AdMob이 보상형 광고 시청 완료 시 **직접** 호출하는 콜백. 사�
 검증 키로 확인한 뒤, `custom_data`(uid)에 50픽을 지급한다(하루 최대 2회,
 `ad_rewards` 테이블로 집계). 서명 검증 실패 시 `401`.
 
+## 요청 한도 (rate limit)
+
+backend/leaderboard/README.md의 "요청 한도" 절과 같은 설계(Cloudflare Workers
+Rate Limiting API, `cf-connecting-ip` 기준).
+
+| 바인딩 | 한도 | 적용 라우트 |
+|---|---|---|
+| `RATE_LIMITER_STRICT` | IP당 10회/60초 | `POST /verify-purchase`, `POST /claim-reward` |
+| `RATE_LIMITER_LENIENT` | IP당 30회/60초 | `GET /balance`, `GET /entitlements`, `GET /reward-token` |
+
+`GET /admob-ssv`는 한도를 걸지 않는다 — 우리 쪽으로 오는 요청이 아니라 Google
+서버가 직접 호출하는 콜백이고, 서명 검증(`verifyAdmobSignature`)이 이미
+"Google만 호출 가능"을 보장하므로 IP 기준 한도가 의미가 없다.
+
+`/verify-purchase`를 가장 낮은 한도로 둔 이유: 캐시 미스(새 `purchase_token`)면
+Google OAuth 토큰 교환 + Developer API 호출까지 나가는 경로라, 이 엔드포인트를
+연타하면 우리 Worker 요청 한도뿐 아니라 Google API 쿼터까지 같이 소모된다.
+
 ## 로컬 개발
 
 ```bash

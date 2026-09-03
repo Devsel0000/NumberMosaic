@@ -66,6 +66,26 @@ function json(data, status = 200) {
 	});
 }
 
+// ---------- 요청 한도(rate limit) ----------
+//
+// backend/leaderboard/src/index.js의 checkRateLimit과 같은 설계·이유 —
+// 계정이 없어 uid를 신뢰할 수 없으므로 cf-connecting-ip를 키로 쓴다.
+async function checkRateLimit(env, binding, request) {
+	const limiter = env[binding];
+	if (!limiter) return true;
+	const ip = request.headers.get("cf-connecting-ip") || "unknown";
+	try {
+		const { success } = await limiter.limit({ key: `${binding}:${ip}` });
+		return success;
+	} catch (_e) {
+		return true;
+	}
+}
+
+function tooManyRequests() {
+	return json({ error: "rate_limited" }, 429);
+}
+
 function todayUtc() {
 	const d = new Date();
 	return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
@@ -651,21 +671,30 @@ export default {
 			return json({ ok: true });
 		}
 		if (url.pathname === "/verify-purchase" && request.method === "POST") {
+			// 캐시 미스면 Google OAuth 토큰 교환 + Developer API 호출까지 나가는
+			// 경로라(외부 API 비용) 가장 낮은 한도를 건다.
+			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
 			return handleVerifyPurchase(request, env);
 		}
 		if (url.pathname === "/balance" && request.method === "GET") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_LENIENT", request))) return tooManyRequests();
 			return handleBalance(request, env);
 		}
 		if (url.pathname === "/entitlements" && request.method === "GET") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_LENIENT", request))) return tooManyRequests();
 			return handleEntitlements(request, env);
 		}
 		if (url.pathname === "/reward-token" && request.method === "GET") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_LENIENT", request))) return tooManyRequests();
 			return handleRewardToken(request, env);
 		}
 		if (url.pathname === "/claim-reward" && request.method === "POST") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
 			return handleClaimReward(request, env);
 		}
 		if (url.pathname === "/admob-ssv" && request.method === "GET") {
+			// Google의 SSV 콜백이라 우리 쪽 IP 기준 한도를 걸지 않는다 — 서명
+			// 검증(verifyAdmobSignature)이 이미 "Google만 호출 가능"을 보장한다.
 			return handleAdmobSsv(request, env);
 		}
 		return json({ error: "not_found" }, 404);
