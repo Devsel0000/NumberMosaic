@@ -132,6 +132,46 @@ AdMob이 보상형 광고 시청 완료 시 **직접** 호출하는 콜백. 사�
 검증 키로 확인한 뒤, `custom_data`(uid)에 50픽을 지급한다(하루 최대 2회,
 `ad_rewards` 테이블로 집계). 서명 검증 실패 시 `401`.
 
+## 픽으로 코스메틱/힌트 사기
+
+실제 결제(Play Billing) 없이도 **이미 갖고 있는 픽 잔액**으로 살 수 있는
+것들 — 개별 색상·아바타 아이콘(한 번 사면 계속 소유)과 게임 내 힌트(반복
+소비). 가격은 전부 `src/index.js`의 `PIX_ITEM_PRICES`/`HINT_PRICES`가 유일한
+기준이다 — 클라이언트가 요청에 가격을 실어 보내도 서버는 무시하고 항상 이
+표를 찾아본다.
+
+### `POST /purchase-item`
+
+```json
+{ "uid": "1234-5678", "item_id": "color_fill_forest" }
+```
+
+- 이미 소유했으면 재차감 없이 `{ ok: true, already_owned: true, balance }`.
+- 잔액이 모자라면 `402 insufficient_balance`(아무 것도 안 바뀜).
+- `item_id`가 `PIX_ITEM_PRICES`에 없으면 `400 unknown_item`.
+- 성공하면 `{ ok: true, item_id, balance }`.
+
+### `GET /owned-items?uid=...`
+
+```json
+{ "uid": "1234-5678", "items": ["color_fill_forest", "avatar_icon_cat"] }
+```
+
+### `POST /spend-pix`
+
+```json
+{ "uid": "1234-5678", "reason": "hint_reveal_cell", "nonce": "클라이언트가 매번 새로 만드는 값" }
+```
+
+- `reason`은 `HINT_PRICES`의 키(`hint_reveal_cell`/`hint_reveal_clue`/`hint_add_clue`) 중 하나.
+- `nonce`는 요청마다 클라이언트가 새로 발급한다(예: UUID) — 네트워크 재시도로
+  같은 요청이 두 번 오면 `{ ok: true, already_spent: true, ... }`로 응답하고
+  다시 차감하지 않는다. **owned_items와 달리 반복 구매가 정상**이라(힌트는
+  여러 번 쓴다) 이 nonce는 "그 힌트를 또 사지 못하게" 막는 게 아니라 "같은
+  네트워크 요청을 두 번 처리하지 않게"만 막는다.
+- 잔액이 모자라면 `402 insufficient_balance`.
+- 성공하면 `{ ok: true, amount_spent, balance }`.
+
 ## 요청 한도 (rate limit)
 
 backend/leaderboard/README.md의 "요청 한도" 절과 같은 설계(Cloudflare Workers
@@ -139,8 +179,8 @@ Rate Limiting API, `cf-connecting-ip` 기준).
 
 | 바인딩 | 한도 | 적용 라우트 |
 |---|---|---|
-| `RATE_LIMITER_STRICT` | IP당 10회/60초 | `POST /verify-purchase`, `POST /claim-reward` |
-| `RATE_LIMITER_LENIENT` | IP당 30회/60초 | `GET /balance`, `GET /entitlements`, `GET /reward-token` |
+| `RATE_LIMITER_STRICT` | IP당 10회/60초 | `POST /verify-purchase`, `POST /claim-reward`, `POST /purchase-item`, `POST /spend-pix` |
+| `RATE_LIMITER_LENIENT` | IP당 30회/60초 | `GET /balance`, `GET /entitlements`, `GET /reward-token`, `GET /owned-items` |
 
 `GET /admob-ssv`는 한도를 걸지 않는다 — 우리 쪽으로 오는 요청이 아니라 Google
 서버가 직접 호출하는 콜백이고, 서명 검증(`verifyAdmobSignature`)이 이미

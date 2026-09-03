@@ -20,6 +20,9 @@
 //   GET  /reward-token?uid=&date=&reward_type=daily_challenge|normal_mode&difficulty=0-2
 //   POST /claim-reward      { uid, date, reward_type, difficulty, token }
 //   GET  /admob-ssv         (AdMob가 직접 호출 — 사람이 호출하는 API 아님)
+//   POST /purchase-item     { uid, item_id }           — 픽으로 코스메틱(개별 색상/아바타 아이콘) 구매
+//   GET  /owned-items?uid=...
+//   POST /spend-pix         { uid, reason, nonce }     — 게임 내 힌트 등 반복 소비
 
 // sku -> 지급할 픽 개수. shop.gd의 PIX_PACKS와 반드시 맞춰야 한다.
 //
@@ -37,6 +40,38 @@ const PIX_AMOUNTS = {
 
 const AD_REMOVAL_SKU = "ad_removal_30d";
 const AD_REMOVAL_DAYS = 30;
+
+// ---------- 픽으로 사는 코스메틱/힌트 ----------
+//
+// item_id -> 가격(픽). 한 번 사면 계속 소유하는 것들(개별 색상, 아바타 아이콘).
+// scripts/ui/customize_presets.gd의 같은 id 항목과 반드시 맞춰야 한다 — 단,
+// 실제로 얼마를 깎을지는 항상 이 표를 기준으로 하고 클라이언트가 보낸 가격은
+// 절대 믿지 않는다(클라이언트가 price:0을 보내도 서버가 무시하게).
+const PIX_ITEM_PRICES = {
+	color_bg_lavender_mist: 80,
+	color_bg_charcoal_rose: 80,
+	color_fill_forest: 80,
+	color_fill_burgundy: 80,
+	color_empty_mint_cream: 60,
+	color_empty_lilac: 60,
+	color_font_forest: 60,
+	color_font_burgundy: 60,
+	avatar_icon_cat: 50,
+	avatar_icon_fox: 50,
+	avatar_icon_panda: 50,
+	avatar_icon_owl: 50,
+	avatar_icon_penguin: 50,
+	avatar_icon_lion: 50,
+};
+
+// reason -> 가격(픽). owned_items와 달리 반복 구매가 정상이라(힌트는 여러 번
+// 쓴다) 소유권으로 dedup하지 않고, 요청마다 새 nonce로 소비만 기록한다.
+// scripts/ui/game.gd의 힌트 버튼 가격과 반드시 맞춰야 한다.
+const HINT_PRICES = {
+	hint_reveal_cell: 20, // 한 칸 보기 — 선택한 칸을 정답대로 채워줌
+	hint_reveal_clue: 60, // 단서 하나 보기 — 선택한 단서의 3x3 이웃을 전부 정답대로 채워줌
+	hint_add_clue: 40, // 단서 추가 — 선택한 칸의 숨겨진 단서 숫자를 보여줌
+};
 
 // SettingsManager.Difficulty EASY/NORMAL/HARD 누적값 (pricing.xlsx 기준).
 // CUSTOM(3)은 난이도가 사람마다 달라 보상 대상이 아니다.
@@ -194,6 +229,127 @@ async function creditPix(env, uid, amount) {
 async function getAdRemovalExpiry(env, uid) {
 	const row = await env.mosaic_shop.prepare("SELECT expires_at FROM ad_removal WHERE uid = ?1").bind(uid).first();
 	return row ? row.expires_at : null;
+}
+
+// 조건부 원자적 차감 — "잔액 >= amount일 때만" 한 문장으로 검사와 차감을 같이
+// 하므로 두 요청이 동시에 들어와도 잔액이 음수로 내려가지 않는다(체크 후
+// 차감을 따로 하면 그 사이 경쟁 조건이 생길 수 있음). 실제로 깎였으면 true,
+// 잔액이 모자라 아무 것도 안 바뀌었으면(uid에 아예 행이 없는 경우 포함) false.
+async function debitPix(env, uid, amount) {
+	if (amount <= 0) return true;
+	const result = await env.mosaic_shop
+		.prepare("UPDATE pix_balances SET balance = balance - ?2 WHERE uid = ?1 AND balance >= ?2")
+		.bind(uid, amount)
+		.run();
+	return result.meta.changes > 0;
+}
+
+async function refundPix(env, uid, amount) {
+	if (amount <= 0) return;
+	await env.mosaic_shop.prepare("UPDATE pix_balances SET balance = balance + ?2 WHERE uid = ?1").bind(uid, amount).run();
+}
+
+// ---------- 픽으로 코스메틱 구매 (한 번 사면 계속 소유) ----------
+//
+// 정책: 이미 소유한 아이템이면 재차감 없이 already_owned로 응답한다(재시도
+// 안전). 차감 → 소유권 기록 순서로 진행하고, 소유권 INSERT가 실패하면
+// 방금 뺀 픽을 되돌린다 — "돈은 나갔는데 아이템은 없음" 상태를 만들지 않기
+// 위해서다. 두 문장을 하나의 batch로 묶지 않는 이유: batch는 "조건부 UPDATE가
+// 0행을 바꿨다"는 것만으로는 나머지 문장 실행을 막지 못해서(에러를 던지는
+// 게 아니라 그냥 0행 갱신일 뿐이라), 잔액이 모자란 상태에서도 소유권 INSERT가
+// 그대로 실행돼 공짜로 아이템을 받아가는 구멍이 생긴다.
+async function handlePurchaseItem(request, env) {
+	let body;
+	try {
+		body = await request.json();
+	} catch (_e) {
+		return json({ error: "invalid_json" }, 400);
+	}
+
+	const uid = String(body.uid ?? "").trim();
+	const itemId = String(body.item_id ?? "").trim();
+
+	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
+	const price = PIX_ITEM_PRICES[itemId];
+	if (price === undefined) return json({ error: "unknown_item" }, 400);
+
+	const existing = await env.mosaic_shop.prepare("SELECT 1 FROM owned_items WHERE uid = ?1 AND item_id = ?2").bind(uid, itemId).first();
+	if (existing) {
+		return json({ ok: true, already_owned: true, balance: await getBalance(env, uid) });
+	}
+
+	const debited = await debitPix(env, uid, price);
+	if (!debited) {
+		return json({ error: "insufficient_balance" }, 402);
+	}
+
+	try {
+		await env.mosaic_shop
+			.prepare("INSERT INTO owned_items (uid, item_id, purchased_at) VALUES (?1, ?2, ?3)")
+			.bind(uid, itemId, Math.floor(Date.now() / 1000))
+			.run();
+	} catch (_e) {
+		await refundPix(env, uid, price);
+		return json({ error: "purchase_failed" }, 500);
+	}
+
+	return json({ ok: true, item_id: itemId, balance: await getBalance(env, uid) });
+}
+
+async function handleOwnedItems(request, env) {
+	const url = new URL(request.url);
+	const uid = url.searchParams.get("uid") || "";
+	if (uid === "") return json({ error: "missing_uid" }, 400);
+
+	const rows = await env.mosaic_shop.prepare("SELECT item_id FROM owned_items WHERE uid = ?1").bind(uid).all();
+	return json({ uid, items: rows.results.map((r) => r.item_id) });
+}
+
+// ---------- 픽 소비(게임 내 힌트 등, 반복 구매 가능) ----------
+//
+// owned_items와 달리 "또 사는 것"이 정상이라 (uid, reason)을 유일하게 두지
+// 않는다. 대신 클라이언트가 매 요청마다 새로 만드는 nonce로 "같은 요청이
+// 네트워크 재시도 등으로 두 번 처리되는 것"만 막는다(pix_spends.nonce가
+// PRIMARY KEY). 차감 → 지출 기록 순서와 실패 시 환불은 handlePurchaseItem과
+// 같은 이유로 같은 방식을 쓴다.
+async function handleSpendPix(request, env) {
+	let body;
+	try {
+		body = await request.json();
+	} catch (_e) {
+		return json({ error: "invalid_json" }, 400);
+	}
+
+	const uid = String(body.uid ?? "").trim();
+	const reason = String(body.reason ?? "").trim();
+	const nonce = String(body.nonce ?? "").trim();
+
+	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
+	if (nonce === "") return json({ error: "missing_nonce" }, 400);
+	const price = HINT_PRICES[reason];
+	if (price === undefined) return json({ error: "unknown_reason" }, 400);
+
+	const existing = await env.mosaic_shop.prepare("SELECT amount FROM pix_spends WHERE nonce = ?1").bind(nonce).first();
+	if (existing) {
+		return json({ ok: true, already_spent: true, amount_spent: existing.amount, balance: await getBalance(env, uid) });
+	}
+
+	const debited = await debitPix(env, uid, price);
+	if (!debited) {
+		return json({ error: "insufficient_balance" }, 402);
+	}
+
+	try {
+		await env.mosaic_shop
+			.prepare("INSERT INTO pix_spends (nonce, uid, reason, amount, spent_at) VALUES (?1, ?2, ?3, ?4, ?5)")
+			.bind(nonce, uid, reason, price, Math.floor(Date.now() / 1000))
+			.run();
+	} catch (_e) {
+		await refundPix(env, uid, price);
+		return json({ error: "spend_failed" }, 500);
+	}
+
+	return json({ ok: true, amount_spent: price, balance: await getBalance(env, uid) });
 }
 
 async function handleEntitlements(request, env) {
@@ -687,6 +843,18 @@ export default {
 		if (url.pathname === "/claim-reward" && request.method === "POST") {
 			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
 			return handleClaimReward(request, env);
+		}
+		if (url.pathname === "/purchase-item" && request.method === "POST") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
+			return handlePurchaseItem(request, env);
+		}
+		if (url.pathname === "/owned-items" && request.method === "GET") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_LENIENT", request))) return tooManyRequests();
+			return handleOwnedItems(request, env);
+		}
+		if (url.pathname === "/spend-pix" && request.method === "POST") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
+			return handleSpendPix(request, env);
 		}
 		if (url.pathname === "/admob-ssv" && request.method === "GET") {
 			// Google의 SSV 콜백이라 우리 쪽 IP 기준 한도를 걸지 않는다 — 서명

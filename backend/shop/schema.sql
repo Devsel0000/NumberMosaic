@@ -62,3 +62,27 @@ CREATE TABLE IF NOT EXISTS ad_removal (
   uid TEXT PRIMARY KEY,
   expires_at INTEGER NOT NULL
 );
+
+-- 픽으로 사는, 한 번 사면 계속 소유하는 코스메틱(개별 색상, 아바타 아이콘 등).
+-- item_id -> 가격(픽) 매핑은 src/index.js의 PIX_ITEM_PRICES가 유일한 기준이다
+-- (클라이언트 CustomizePresets는 같은 id로 표시만 함 — 실제 차감 금액은
+-- 클라이언트가 보낸 값이 아니라 항상 이 서버 쪽 표를 봄).
+CREATE TABLE IF NOT EXISTS owned_items (
+  uid TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  purchased_at INTEGER NOT NULL,
+  PRIMARY KEY (uid, item_id)
+);
+
+-- 반복 소비되는 픽 지출(게임 내 힌트 등) 원장. nonce는 "같은 요청을 두 번
+-- 처리하지 않기"(네트워크 재시도) 용도일 뿐 — 힌트는 여러 번 사는 게 정상이라
+-- owned_items처럼 (uid, reason)을 유일하게 두지 않는다.
+CREATE TABLE IF NOT EXISTS pix_spends (
+  nonce TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  spent_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pix_spends_uid ON pix_spends(uid, spent_at);
