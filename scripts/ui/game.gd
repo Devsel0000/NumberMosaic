@@ -43,9 +43,8 @@ const WHEEL_ZOOM_STEP := 0.1
 # 채우기/비우기 칸은 테마와 무관하게 항상 "어두운 칸=밝은 글자" /
 # "밝은 칸=어두운 글자" 조합을 유지해야 하므로(Palette.cell_filled/cell_white가
 # 다크 테마에서도 각각 어둡게/밝게 고정돼 있음), 테마별 text_primary/oninverse를
-# 쓰지 않고 고정값을 쓴다.
-const CELL_FILLED_FONT := Color("#FAFAFA")
-const CELL_WHITE_FONT := Color("#202020")
+# 쓰지 않고 고정값(Palette.CELL_FILLED_FONT/CELL_WHITE_FONT)을 쓴다 — customize.gd
+# 미리보기도 같은 상수를 참조하므로 여기 지역 상수로 중복해서 들고 있지 않는다.
 
 # 메모 색상 팔레트(6종). 인덱스가 PuzzleModel.memo_colors에 그대로 저장되므로
 # 순서를 바꾸면 안 된다(이미 저장된 판의 메모 색이 달라져 보인다).
@@ -625,16 +624,16 @@ func _refresh_cell(x: int, y: int) -> void:
 	match state:
 		GameManager.CellState.FILLED:
 			style = _style_filled
-			font_color = CELL_FILLED_FONT
+			font_color = Palette.CELL_FILLED_FONT
 		GameManager.CellState.MARKED:
 			var memo_index: int = puzzle.memo_colors[y][x]
 			if memo_index < 0 or memo_index >= _memo_styles.size():
 				memo_index = 0
 			style = _memo_styles[memo_index]
-			font_color = CELL_WHITE_FONT
+			font_color = Palette.CELL_WHITE_FONT
 		GameManager.CellState.WHITE:
 			style = _style_white
-			font_color = CELL_WHITE_FONT
+			font_color = Palette.CELL_WHITE_FONT
 		_:
 			style = _style_empty
 			font_color = _colors.text_primary

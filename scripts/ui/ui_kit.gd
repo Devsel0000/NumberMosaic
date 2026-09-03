@@ -59,6 +59,10 @@ static func clear_children(node: Node, keep: Node = null) -> void:
 # 그 화면에 직접 붙이면 안 된다 — 띄우자마자 다시 그리기에 휩쓸려 사라진다.
 # 그런 화면은 CanvasLayer를 하나 만들어 두고(clear_children의 keep으로 보호)
 # 그걸 parent로 넘긴다.
+# 짧은 문구(대부분의 토스트)는 알약처럼 내용에 딱 맞게 좁고, 화면 폭을 넘어갈
+# 만큼 긴 문구만 이 폭에서 줄바꿈한다.
+const TOAST_MAX_WIDTH := 320.0
+
 static func show_toast(
 	parent: Node,
 	colors: Dictionary,
@@ -74,9 +78,14 @@ static func show_toast(
 	toast.anchor_right = 0.5
 	toast.anchor_top = 1.0
 	toast.anchor_bottom = 1.0
+	# top/bottom을 같은 값으로 둬서(높이 0인 앵커) grow_vertical이 실제 내용
+	# 높이만큼 위로 자라게 한다 — 예전엔 top/bottom을 서로 다른 값(50px 차이)으로
+	# 고정해서 높이가 항상 정확히 50px이었다. 한 줄일 땐 우연히 맞았지만, 줄바꿈이
+	# 켜지는 긴 문구는 그 안에 안 들어가고 위아래로 잘렸을 것이다.
 	toast.offset_top = -bottom_offset
-	toast.offset_bottom = -(bottom_offset - 50.0)
+	toast.offset_bottom = -bottom_offset
 	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var margin := MarginContainer.new()
@@ -87,8 +96,17 @@ static func show_toast(
 	toast.add_child(margin)
 
 	var label := styled_label(text, colors.text_oninverse, 12)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size = Vector2(0, 0)
+	# 자동 줄바꿈 Label의 최소 폭은 사실상 0이다(얼마든지 좁게 접을 수 있다는
+	# 뜻이라서) — 위 앵커 설정(가로 폭을 label의 최소 크기에 맞춰 좌우로 자라게
+	# 함)과 만나면 "잡아줄 가로 폭이 없다"는 이유로 짧은 문구까지 한 글자씩
+	# 세로로 쌓여 나온다("픽 10개 획득!"이 세로로 깨져 보인 원인). 그래서 항상
+	# 켜두는 대신, 실제로 화면 폭을 넘어갈 만큼 긴 문구일 때만 켜고 그때는
+	# custom_minimum_size로 폭을 직접 못박아 자동 줄바꿈이 기댈 기준을 준다.
+	var natural_width: float = ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	if natural_width > TOAST_MAX_WIDTH:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.custom_minimum_size = Vector2(TOAST_MAX_WIDTH, 0)
 	margin.add_child(label)
 
 	parent.add_child(toast)

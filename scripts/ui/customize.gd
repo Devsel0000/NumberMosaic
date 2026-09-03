@@ -231,27 +231,45 @@ func _build_preview_card() -> PanelContainer:
 
 			grid.add_child(cell)
 
-	var legend := HBoxContainer.new()
-	legend.alignment = BoxContainer.ALIGNMENT_CENTER
-	legend.add_theme_constant_override("separation", 12)
-	legend.add_child(_build_clue_legend_item("일반", normal_clue_color))
-	legend.add_child(_build_clue_legend_item("모순", danger_clue_color))
-	legend.add_child(_build_clue_legend_item("다 씀", used_clue_color))
+	# 일반/모순/다씀 각각을 채우기색(검은칸) 위·비우기색(흰칸) 위에 하나씩,
+	# 총 6개 보여준다. "모순"/"다 씀"은 game.gd의 _refresh_cell()에서 칸 상태와
+	# 무관하게 항상 같은 색(danger/clue_fully_used)으로 덮어쓰지만, 그 색이
+	# 검은칸·흰칸 각각에서 실제로 얼마나 잘 읽히는지는 배경마다 다르므로 둘 다
+	# 보여줄 값어치가 있다. "일반"은 반대로 색 자체가 칸 상태에 따라 달라진다 —
+	# 채우기 칸은 항상 Palette.CELL_FILLED_FONT(고정 밝은색), 비우기 칸은 항상
+	# Palette.CELL_WHITE_FONT(고정 어두운색)를 쓴다(꾸미기의 "글자색" 선택은
+	# 채우기/비우기 칸에는 적용되지 않고 기본/미확정 칸에만 적용되므로 — 위
+	# _apply_customization 주석 참고 — 이 두 칸에서는 굳이 보여줄 필요가 없다).
+	var legend := GridContainer.new()
+	legend.columns = 3
+	legend.add_theme_constant_override("h_separation", 14)
+	legend.add_theme_constant_override("v_separation", 6)
+	var legend_specs := [
+		{"label": "일반", "text": "2", "filled_color": Palette.CELL_FILLED_FONT, "empty_color": Palette.CELL_WHITE_FONT},
+		{"label": "모순", "text": "5", "filled_color": danger_clue_color, "empty_color": danger_clue_color},
+		{"label": "다 씀", "text": "1", "filled_color": used_clue_color, "empty_color": used_clue_color},
+	]
+	for spec in legend_specs:
+		legend.add_child(UIKit.styled_label(spec["label"], preview_text_secondary, 10))
+	for spec in legend_specs:
+		legend.add_child(_build_clue_legend_swatch(spec["text"], spec["filled_color"], Color(fill_preset["color"])))
+	for spec in legend_specs:
+		legend.add_child(_build_clue_legend_swatch(spec["text"], spec["empty_color"], Color(empty_preset["color"])))
 	vbox.add_child(legend)
 
 	return panel
 
-func _build_clue_legend_item(label_text: String, color: Color) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
-
-	var dot := PanelContainer.new()
-	dot.custom_minimum_size = Vector2(8, 8)
-	dot.add_theme_stylebox_override("panel", UIKit.panel_style(color, 999))
-	row.add_child(dot)
-
-	row.add_child(UIKit.styled_label(label_text, color, 10))
-	return row
+# 작은 칸 미리보기 하나 — 실제 게임 칸과 같은 조합(배경색 + 그 위 클루 글자색)을
+# 보여준다.
+func _build_clue_legend_swatch(text: String, font_color: Color, bg_color: Color) -> PanelContainer:
+	var swatch := PanelContainer.new()
+	swatch.custom_minimum_size = Vector2(26, 26)
+	swatch.add_theme_stylebox_override("panel", UIKit.panel_style(bg_color, 6, _colors.grid_line, 1))
+	var label := UIKit.styled_label(text, font_color, 12)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	swatch.add_child(label)
+	return swatch
 
 # 지금 조합(배경/채우기/비우기)을 이름 붙여 저장해두고, 저장해둔 스킨들 사이를
 # 빠르게 오갈 수 있는 영역.
@@ -358,6 +376,9 @@ func _build_skin_name_editor() -> HBoxContainer:
 
 	var save_button := Button.new()
 	save_button.text = "저장"
+	# 예전엔 크기를 안 정해줘서 텍스트("저장" 두 글자)에 딱 붙을 만큼만 좁고
+	# 낮게 나와서 옆의 LineEdit(EXPAND_FILL)에 비해 유난히 작고 누르기 빡빡했다.
+	save_button.custom_minimum_size = Vector2(64, 40)
 	save_button.focus_mode = Control.FOCUS_NONE
 	UIKit.apply_flat_button(save_button, _colors.accent, _colors.text_oninverse, 999)
 	# .bind(line_edit.text)로 연결하면 "지금 이 순간의 텍스트"가 캡처되는데, 그건

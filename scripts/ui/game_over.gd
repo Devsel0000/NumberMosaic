@@ -213,24 +213,4 @@ func _on_ad_watch_failed(_reason: String) -> void:
 	_show_toast("광고 기능은 아직 준비 중이에요.")
 
 func _show_toast(text: String) -> void:
-	var toast := PanelContainer.new()
-	toast.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_inverse, 999))
-	toast.anchor_left = 0.5
-	toast.anchor_right = 0.5
-	toast.anchor_top = 1.0
-	toast.anchor_bottom = 1.0
-	toast.offset_top = -90
-	toast.offset_bottom = -40
-	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var margin := MarginContainer.new()
-	for side in ["margin_left", "margin_right"]:
-		margin.add_theme_constant_override(side, 16)
-	for side in ["margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 10)
-	toast.add_child(margin)
-	margin.add_child(UIKit.styled_label(text, _colors.text_oninverse, 12))
-	add_child(toast)
-	await get_tree().create_timer(TOAST_SECONDS).timeout
-	if is_instance_valid(toast):
-		toast.queue_free()
+	UIKit.show_toast(self, _colors, text, TOAST_SECONDS)

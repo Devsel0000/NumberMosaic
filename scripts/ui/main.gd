@@ -322,6 +322,9 @@ func _build_nickname_editor() -> HBoxContainer:
 
 	var save_button := Button.new()
 	save_button.text = "저장"
+	# 예전엔 크기를 안 정해줘서 텍스트("저장" 두 글자)에 딱 붙을 만큼만 좁고
+	# 낮게 나와서 옆의 LineEdit(140px)에 비해 유난히 작고 누르기 빡빡했다.
+	save_button.custom_minimum_size = Vector2(64, 40)
 	save_button.focus_mode = Control.FOCUS_NONE
 	UIKit.apply_flat_button(save_button, _colors.accent, _colors.text_oninverse, 999)
 	# .bind(line_edit.text)로 연결하면 "지금 이 순간의 텍스트"(= 편집 시작 시점의

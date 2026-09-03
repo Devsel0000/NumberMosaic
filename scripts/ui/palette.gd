@@ -30,6 +30,16 @@ const COLORS := {
 	"clue_fully_used": "#9AA88F",
 }
 
+# 채우기/비우기 칸 위 클루 숫자 글자색. game.gd의 _refresh_cell()과 customize.gd의
+# 미리보기 둘 다 참조하는 공용 상수라 여기 하나로 둔다(예전엔 game.gd에만 지역
+# 상수로 있었는데, customize.gd가 미리보기에서 같은 값을 다시 손으로 베껴 쓰면
+# 나중에 한쪽만 바뀌었을 때 어긋나는 문제가 생긴다). 테마/배경 프리셋과 무관하게
+# 항상 "어두운 채우기 칸=밝은 글자" / "밝은 비우기 칸=어두운 글자" 조합을
+# 유지해야 하므로 고정값이다 — COLORS 딕셔너리(꾸미기로 바뀌는 값들)와 달리
+# current()가 돌려주는 팔레트에는 포함하지 않는다.
+const CELL_FILLED_FONT := Color("#FAFAFA")
+const CELL_WHITE_FONT := Color("#202020")
+
 static func current() -> Dictionary:
 	var colors := {}
 	for key in COLORS:
