@@ -181,14 +181,13 @@ func _play_intro() -> void:
 	)
 	button_tween.tween_property(_button_col, "modulate:a", 1.0, 0.3)
 
+# 데일리는 반드시 "같은 판"을 다시 푼다. 예전엔 여기서 무작위 시드로 새 판을
+# 만들었는데, is_daily_puzzle이 켜진 채로 남아 있어서 그 새 판의 기록이 오늘의
+# 데일리 순위로 제출됐다 — 쉬운 판이 나올 때까지 리트라이하면 1위도 가능했다.
+# 지금은 GameManager.restart_current_puzzle()이 데일리/일반을 구분해서 처리한다.
 func _on_retry_pressed() -> void:
 	var difficulty := GameManager.current_difficulty
-	GameManager.start_new_game(
-		GameManager.current_puzzle.size,
-		GameManager.current_puzzle.clue_reveal_ratio,
-		GameManager.current_mode,
-		difficulty
-	)
+	GameManager.restart_current_puzzle()
 	AdManager.add_ad_count_for_difficulty(difficulty)
 	get_tree().change_scene_to_file(GAME_SCENE)
 

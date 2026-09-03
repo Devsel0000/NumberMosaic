@@ -16,6 +16,9 @@ func save_current_game() -> void:
 		"mistake_count": GameManager.mistake_count,
 		"elapsed_seconds": GameManager.elapsed_seconds,
 		"is_daily_puzzle": GameManager.is_daily_puzzle,
+		# 이어하기로 데일리를 마저 푼 뒤 제출할 때 쓸 날짜. 없으면 데일리로
+		# 취급하지 않는다(아래 load_saved_game 참고).
+		"daily_date": GameManager.daily_date,
 	})
 	file.close()
 
@@ -29,15 +32,34 @@ func load_saved_game() -> bool:
 	if file == null:
 		push_warning("Failed to open save file for reading: %s" % error_string(FileAccess.get_open_error()))
 		return false
-	var puzzle_dict: Dictionary = file.get_var()
-	var state_dict: Dictionary = file.get_var()
+	var puzzle_data: Variant = file.get_var()
+	var state_data: Variant = file.get_var()
 	file.close()
+
+	# 세이브 파일이 깨졌거나(강제 종료 중 쓰기 중단 등) 예전 포맷이면 조용히
+	# 버리고 새로 시작한다. 예전엔 곧바로 Dictionary로 타입 캐스팅해서, 파일이
+	# 조금만 이상해도 앱이 켜지자마자 크래시했다.
+	if typeof(puzzle_data) != TYPE_DICTIONARY or typeof(state_data) != TYPE_DICTIONARY:
+		push_warning("SaveManager: 저장 파일을 읽을 수 없어 버립니다.")
+		clear_saved_game()
+		return false
+	var puzzle_dict: Dictionary = puzzle_data
+	var state_dict: Dictionary = state_data
+	for key in ["size", "clues", "clues_shown", "solution", "cell_states"]:
+		if not puzzle_dict.has(key):
+			push_warning("SaveManager: 저장 파일에 '%s'가 없어 버립니다." % key)
+			clear_saved_game()
+			return false
+
 	GameManager.current_puzzle = PuzzleModel.from_dict(puzzle_dict)
 	GameManager.current_mode = state_dict.get("mode", GameManager.GameMode.NORMAL)
 	GameManager.current_difficulty = state_dict.get("difficulty", SettingsManager.Difficulty.NORMAL)
 	GameManager.mistake_count = state_dict.get("mistake_count", 0)
 	GameManager.elapsed_seconds = state_dict.get("elapsed_seconds", 0.0)
-	GameManager.is_daily_puzzle = state_dict.get("is_daily_puzzle", false)
+	GameManager.daily_date = String(state_dict.get("daily_date", ""))
+	# 날짜를 모르면 리더보드에 제출할 수 없으므로 데일리로 이어가지 않는다
+	# (daily_date가 없는 예전 세이브 파일도 여기서 자연히 일반 판이 된다).
+	GameManager.is_daily_puzzle = bool(state_dict.get("is_daily_puzzle", false)) and GameManager.daily_date != ""
 	return true
 
 func clear_saved_game() -> void:

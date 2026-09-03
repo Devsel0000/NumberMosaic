@@ -362,7 +362,11 @@ func _build_skin_name_editor() -> HBoxContainer:
 	save_button.text = "저장"
 	save_button.focus_mode = Control.FOCUS_NONE
 	UIKit.apply_flat_button(save_button, _colors.accent, _colors.text_oninverse, 999)
-	save_button.pressed.connect(_on_confirm_save_skin_pressed.bind(line_edit.text))
+	# .bind(line_edit.text)로 연결하면 "지금 이 순간의 텍스트"가 캡처되는데, 그건
+	# 항상 빈 문자열(_skin_name_draft의 초기값)이라 저장 버튼을 눌러도 이름이 빈
+	# 값으로 넘어가 스킨이 전혀 저장되지 않았다(엔터로 제출할 때만 정상 동작).
+	# 눌린 시점에 읽도록 람다로 감싼다.
+	save_button.pressed.connect(func() -> void: _on_confirm_save_skin_pressed(line_edit.text))
 	row.add_child(save_button)
 
 	return row

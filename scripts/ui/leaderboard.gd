@@ -65,7 +65,8 @@ func _refresh_data() -> void:
 	_state = LoadState.LOADING
 	_rebuild()
 	var tab := _selected_tab()
-	LeaderboardClient.fetch_scores(tab["difficulty"], tab["date"])
+	# 난이도는 서버가 날짜에서 유도하므로 날짜만 보낸다.
+	LeaderboardClient.fetch_scores(tab["date"])
 
 func _on_scores_fetched(result: Dictionary) -> void:
 	var tab := _selected_tab()
@@ -313,7 +314,7 @@ func _on_report_pressed(target_uid: String) -> void:
 	if target_uid == "":
 		return
 	var tab := _selected_tab()
-	LeaderboardClient.report_nickname(target_uid, tab["date"], tab["difficulty"])
+	LeaderboardClient.report_nickname(target_uid, tab["date"])
 
 func _on_report_finished(success: bool) -> void:
 	_show_toast("신고했어요. 확인 후 조치할게요." if success else "신고에 실패했어요. 다시 시도해주세요.")

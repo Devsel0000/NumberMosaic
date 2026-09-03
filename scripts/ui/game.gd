@@ -95,21 +95,16 @@ func _ready() -> void:
 	GameManager.mistake_made.connect(_on_mistake_made)
 	get_viewport().size_changed.connect(_on_viewport_resized)
 
-	if GameManager.current_puzzle == null:
-		if not SaveManager.load_saved_game():
-			GameManager.start_new_game(
-				SettingsManager.grid_size,
-				SettingsManager.clue_reveal_ratio,
-				GameManager.GameMode.NORMAL,
-				SettingsManager.difficulty
-			)
+	# 타이머는 판이 준비된 뒤부터 돈다 — 생성을 기다리는 동안 시간이 흐르면
+	# 리더보드 기록이 기기 성능에 따라 달라진다.
+	set_process(false)
+	if not await _ensure_puzzle_ready():
+		return
 
-	# 데일리 퍼즐 순위 제출용 토큰과 완료 보상 청구용 토큰을 미리 받아둔다 —
-	# 풀이가 끝날 때(완료 시점) 요청하면 그만큼 늦어지니, 시작하자마자 캐시해둔다.
-	# 일반모드 완료 보상은 데일리 퍼즐이 아닐 때만(데일리는 항상 도전 모드로
-	# 고정돼 있어 겹칠 일이 없다 — GameManager.start_daily_puzzle 참고).
+	# 완료 보상 청구용 토큰을 미리 받아둔다 — 풀이가 끝날 때 요청하면 그만큼
+	# 늦어지니 시작하자마자 캐시해둔다. 데일리 퍼즐 제출용 토큰은 이제 시드와
+	# 함께 GET /daily에서 같이 받아온다(LeaderboardClient.fetch_daily 참고).
 	if GameManager.is_daily_puzzle:
-		LeaderboardClient.request_daily_token(GameManager.current_difficulty)
 		ShopClient.request_reward_token("daily_challenge", GameManager.current_difficulty)
 	elif GameManager.current_mode == GameManager.GameMode.NORMAL:
 		ShopClient.request_reward_token("normal_mode", GameManager.current_difficulty)
@@ -118,6 +113,67 @@ func _ready() -> void:
 	_build_grid()
 	_update_top_bar()
 	_set_tool(ToolMode.FILL, -1)
+	set_process(true)
+
+# 화면을 그리기 전에 current_puzzle이 준비되도록 보장한다. 생성이 백그라운드
+# 스레드에서 돌고 있으면 로딩 오버레이를 띄우고 기다린다.
+# 기다리는 동안 씬을 벗어났으면(뒤로가기 등) false를 돌려주고 아무 것도 안 한다.
+func _ensure_puzzle_ready() -> bool:
+	if not GameManager.is_generating() and GameManager.current_puzzle == null:
+		# 앱을 껐다 켠 경우: 저장된 판을 복원하고, 없으면 설정값으로 새로 만든다.
+		if not SaveManager.load_saved_game():
+			GameManager.begin_new_game(
+				SettingsManager.grid_size,
+				SettingsManager.clue_reveal_ratio,
+				GameManager.GameMode.NORMAL,
+				SettingsManager.difficulty
+			)
+	if not GameManager.is_generating():
+		return true
+
+	var overlay := _build_loading_overlay()
+	await GameManager.generation_finished
+	if not is_inside_tree():
+		return false
+	overlay.queue_free()
+	return true
+
+# 생성이 끝날 때까지 덮어두는 화면. 입력을 막고(mouse_filter STOP), 점 세 개가
+# 천천히 깜빡여서 "멈춘 게 아니라 계산 중"이라는 걸 보여준다.
+func _build_loading_overlay() -> Control:
+	var overlay := ColorRect.new()
+	overlay.color = _colors.bg_base
+	overlay.anchor_right = 1.0
+	overlay.anchor_bottom = 1.0
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+
+	var center := CenterContainer.new()
+	center.anchor_right = 1.0
+	center.anchor_bottom = 1.0
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(center)
+
+	var vbox := VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 10)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(vbox)
+
+	var title := UIKit.styled_label("퍼즐을 만드는 중", _colors.text_primary, 16)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+
+	var dots := UIKit.styled_label("● ● ●", _colors.accent, 14)
+	dots.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIKit.pin_default_font(dots)
+	vbox.add_child(dots)
+
+	var tween := create_tween().set_loops()
+	tween.tween_property(dots, "modulate:a", 0.25, 0.55).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(dots, "modulate:a", 1.0, 0.55).set_trans(Tween.TRANS_SINE)
+
+	return overlay
 
 # 꾸미기(Customize)에서 고른 배경/채우기색/비우기색을 현재 테마 팔레트 위에
 # 덮어쓴다. 배경은 어두운 프리셋("미드나잇")을 고를 수도 있어서, 그 위에 얹는
@@ -166,7 +222,8 @@ func _process(delta: float) -> void:
 	_update_time_label()
 
 func _on_viewport_resized() -> void:
-	if GameManager.current_puzzle != null and not _finished:
+	# 로딩 중에는 grid_container가 아직 없다 — 그때 회전/리사이즈가 오면 크래시한다.
+	if grid_container != null and GameManager.current_puzzle != null and not _finished:
 		_build_grid()
 
 # ---------- 두 손가락 핀치 / Ctrl+휠 / 트랙패드 확대 제스처로 격자 확대·축소 ----------
@@ -760,7 +817,9 @@ func _on_puzzle_completed(_elapsed_seconds: float) -> void:
 	set_process(false)
 	StatsManager.record_completion(GameManager.current_difficulty, GameManager.current_mode, GameManager.elapsed_seconds)
 	if GameManager.is_daily_puzzle:
-		LeaderboardClient.submit_score(GameManager.current_difficulty, GameManager.elapsed_seconds, GameManager.mistake_count)
+		# "지금 날짜"가 아니라 이 판이 속한 데일리 날짜로 제출한다 — UTC 자정을
+		# 걸쳐서 푼 경우 지금 날짜는 이미 다음 날이라 토큰과 안 맞는다.
+		LeaderboardClient.submit_score(GameManager.daily_date, GameManager.elapsed_seconds, GameManager.mistake_count)
 		ShopClient.claim_reward("daily_challenge", GameManager.current_difficulty)
 	elif GameManager.current_mode == GameManager.GameMode.NORMAL:
 		ShopClient.claim_reward("normal_mode", GameManager.current_difficulty)

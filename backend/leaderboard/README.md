@@ -1,9 +1,9 @@
 # 리더보드 백엔드 (Cloudflare Workers + D1)
 
-데일리 퍼즐 완료 기록을 제출/조회하는 API. 계정 시스템이 없으므로 `SettingsManager.uid`
-(기기별 랜덤 생성 ID)를 그대로 식별자로 쓴다. 서버는 상식적인 범위 검증 + 서명된
-데일리 토큰(아래 "부정 제출 방지" 참고) 검증만 하고, 완전한 부정 제출 방지는 하지
-않는다(계정 시스템이 생기기 전까진 구조적으로 불가능).
+데일리 퍼즐의 **시드를 발급**하고 완료 기록을 제출/조회하는 API. 계정 시스템이
+없으므로 `SettingsManager.uid`(기기별 랜덤 생성 ID)를 그대로 식별자로 쓴다. 서버는
+상식적인 범위 검증 + 1회용 서명 토큰 검증만 하고(아래 "부정 제출 방지" 참고),
+완전한 부정 제출 방지는 하지 않는다(계정 시스템이 생기기 전까진 구조적으로 불가능).
 
 ## 최초 배포
 
@@ -23,7 +23,7 @@ npx wrangler secret put LEADERBOARD_HMAC_SECRET   # 아래 무작위 값 아무�
 npm run deploy               # Worker 배포 → https://mosaic-leaderboard.<계정서브도메인>.workers.dev
 ```
 
-`LEADERBOARD_HMAC_SECRET`은 데일리 토큰 서명용 비밀키다. 아무 값이나 상관없지만
+`LEADERBOARD_HMAC_SECRET`은 **데일리 시드 유도 + 제출 토큰 서명**에 쓰는 비밀키다. 아무 값이나 상관없지만
 충분히 무작위해야 한다 — 예: `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`.
 **절대 커밋하지 않는다**(`.dev.vars`로 로컬 테스트 시 `.gitignore`에 이미 걸려있음).
 
@@ -40,19 +40,45 @@ npm run dev
 `scripts/autoload/LeaderboardClient.gd`의 `BASE_URL`을 `http://127.0.0.1:8787`로
 잠깐 바꿔서 에디터에서 테스트 가능.
 
-## 부정 제출 방지 (데일리 토큰)
+## 데일리 시드 (서버가 정한다)
 
-계정이 없어서 완전한 방지는 불가능하지만, 최소한 "서버를 한 번도 안 거치고 curl
-한 줄로 순위 조작"하는 수준은 막는다. 흐름:
+데일리 퍼즐의 **시드·난이도·격자 크기는 전부 서버가 내려준다**(`GET /daily`).
+클라이언트는 받은 시드를 `PuzzleGenerator`에 그대로 넣어 결정론적으로 같은 판을
+만든다 — 보드 데이터를 네트워크로 주고받을 필요가 없다.
 
-1. 클라이언트가 데일리 퍼즐을 시작할 때 `GET /daily-token`으로 서명된 토큰을 미리 받아둔다.
+시드는 D1에 저장하지 않고 `HMAC(LEADERBOARD_HMAC_SECRET, "daily-seed:v1:<날짜>")`
+에서 유도한다:
+
+- 서버가 상태를 하나도 안 들고도 항상 같은 답을 준다(재배포/장애와 무관).
+- 비밀키를 모르면 **내일 시드를 미리 계산할 수 없다** — 미리 풀어두고 0초에
+  제출하는 걸 막는다. (예전엔 클라이언트가 `YYYYMMDD`를 그대로 시드로 썼다.)
+
+난이도도 날짜(요일)에서 서버가 직접 계산한다(월~목=보통, 금~일=어려움).
+`POST /scores`는 클라이언트가 보낸 난이도를 아예 받지 않는다 — 예전엔 0~3 아무
+값이나 받아줘서 데일리에 존재하지도 않는 난이도 칸에 쓰레기 순위표를 만들 수 있었다.
+
+> ⚠️ `LEADERBOARD_HMAC_SECRET`을 교체하면 그 날부터 시드가 전부 바뀐다. 진행 중인
+> 데일리 판이 무효가 되므로 로테이션은 **UTC 자정 직후**에만 한다.
+
+## 부정 제출 방지 (1회용 제출 토큰)
+
+계정이 없어서 완전한 방지는 불가능하지만, 최소한의 장벽은 둔다. 흐름:
+
+1. 데일리를 시작할 때 `GET /daily`가 시드와 함께 서명된 토큰을 준다.
+   토큰에는 `(uid, 날짜, 난이도, 시드, nonce, 발급시각)`이 박혀 있다.
 2. 퍼즐을 다 풀면 `POST /scores`에 그 토큰을 같이 보낸다.
-3. 서버는 토큰의 서명·유효기간(24시간)·토큰에 박힌 `(uid, puzzle_date, difficulty)`가
-   제출 내용과 일치하는지 검증하고, 하나라도 안 맞으면 `401 invalid_or_missing_token`.
+3. 서버는 서명·유효기간(24시간)·바인딩된 값을 검증하고, **nonce를 점수 기록과
+   같은 D1 batch(트랜잭션)에서 소비한다**. 이미 쓴 nonce면 batch 전체가 롤백되고
+   `{"ok":true,"already_submitted":true}`가 돌아온다.
 
-진짜로 퍼즐을 풀었다는 증거는 아니고(elapsed_seconds/mistake_count 자체는 여전히
-클라이언트 자기 신고), 네트워크 트래픽을 들여다보고 토큰을 재사용하면 뚫릴 수 있다 —
-"완전 차단"이 아니라 "장벽을 올리는" 용도로 설계함.
+nonce 덕분에 네트워크에서 토큰을 캡처해 **더 빠른 시간으로 재제출하는 리플레이가
+막힌다**(예전엔 토큰을 무한 재사용할 수 있었다). 다만:
+
+- `elapsed_seconds`/`mistake_count` 자체는 여전히 클라이언트 자기 신고다.
+- `GET /daily`를 다시 호출하면 새 토큰을 받을 수 있다(재시도·이어하기에 필요).
+
+즉 "완전 차단"이 아니라 "장벽을 올리는" 용도다 — 진짜 방지는 계정 시스템 +
+서버 측 풀이 검증이 있어야 가능하다. **아직 rate limit이 없다**(TODO).
 
 또한 예전엔 제출할 때마다 닉네임을 무조건 덮어써서, 남의 `uid`(리더보드 응답에 그대로
 노출됨)만 알면 그 사람보다 빠른 시간을 만들 필요도 없이 이름만 바꿔치기할 수 있었다
@@ -77,10 +103,19 @@ npx wrangler d1 execute mosaic-leaderboard --remote \
 
 ## API
 
-### `GET /daily-token?uid=...&puzzle_date=YYYYMMDD&difficulty=0-3`
+### `GET /daily?uid=...&date=YYYYMMDD`
+
+`date`를 생략하면 서버 UTC 기준 오늘. 오늘 ±1일 밖의 날짜는 `400 invalid_date`.
 
 ```json
-{ "token": "eyJ1aWQiOi..." }
+{
+  "date": "20260903",
+  "difficulty": 1,
+  "grid_size": 12,
+  "clue_reveal_ratio": 0.55,
+  "seed": 1111522028,
+  "token": "eyJ1aWQiOi..."
+}
 ```
 
 ### `POST /scores`
@@ -89,18 +124,19 @@ npx wrangler d1 execute mosaic-leaderboard --remote \
 {
   "uid": "1234-5678",
   "nickname": "플레이어",
-  "puzzle_date": "20260828",
-  "difficulty": 1,
+  "puzzle_date": "20260903",
   "elapsed_seconds": 245.3,
   "mistake_count": 1,
-  "token": "daily-token에서 받은 값"
+  "token": "/daily에서 받은 값"
 }
 ```
 
-같은 `(uid, puzzle_date, difficulty)` 조합은 최고기록(가장 빠른 시간)만 유지된다.
+`difficulty`는 보내지 않는다 — 서버가 `puzzle_date`에서 유도한다.
+같은 `(uid, puzzle_date, difficulty)` 조합은 최고기록(가장 빠른 시간)만 유지되고,
 닉네임은 그 제출로 기록이 실제로 갱신될 때만 같이 갱신된다.
+토큰은 1회용이라 재사용하면 `{"ok":true,"already_submitted":true}`.
 
-### `GET /scores?date=YYYYMMDD&difficulty=0-3&uid=...&limit=50`
+### `GET /scores?date=YYYYMMDD&uid=...&limit=50`
 
 ```json
 {
@@ -114,14 +150,16 @@ npx wrangler d1 execute mosaic-leaderboard --remote \
 ```
 
 `uid`를 안 넘기면 `me`는 `null`. `date`를 생략하면 서버 UTC 기준 오늘 날짜.
+난이도는 날짜에서 유도하므로 따로 넘기지 않는다(응답에는 들어있다).
 
 ### `POST /report`
 
 ```json
-{ "reporter_uid": "1234-5678", "target_uid": "9999-0000", "puzzle_date": "20260828", "difficulty": 1, "reason": "선택 사항" }
+{ "reporter_uid": "1234-5678", "target_uid": "9999-0000", "puzzle_date": "20260903", "reason": "선택 사항" }
 ```
 
 토큰 불필요 — 신고는 남에게 손해를 끼치는 액션이 아니라 제보라서 누구나 보낼 수 있다.
+같은 `(reporter_uid, target_uid, puzzle_date)` 조합은 한 줄만 쌓인다(연타 방지).
 
 ## 무료 플랜 한도
 

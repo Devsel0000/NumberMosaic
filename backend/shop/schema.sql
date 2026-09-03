@@ -30,6 +30,23 @@ CREATE TABLE IF NOT EXISTS daily_rewards (
   PRIMARY KEY (uid, reward_date, reward_type)
 );
 
+-- 보상 토큰 1회용 처리. GET /reward-token이 발급한 토큰의 nonce를 지급 쓰기와
+-- 같은 batch에 넣어보고, 이미 있으면(PRIMARY KEY 충돌) batch 전체가 롤백돼
+-- 재지급되지 않는다 — 네트워크에서 토큰을 캡처해 재사용하는 리플레이를 막는다.
+--
+-- 정리(선택): 토큰 유효기간이 24시간이므로 그보다 오래된 줄은 지워도 된다.
+--   DELETE FROM used_reward_tokens WHERE used_at < strftime('%s','now') - 172800;
+CREATE TABLE IF NOT EXISTS used_reward_tokens (
+  nonce TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  reward_date TEXT NOT NULL,
+  reward_type TEXT NOT NULL,
+  used_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_used_reward_tokens_cleanup
+  ON used_reward_tokens(used_at);
+
 -- 광고 시청 보상(AdMob SSV 콜백으로만 지급 — 클라이언트가 직접 요청 못 함).
 -- 하루 최대 지급 횟수 집계용.
 CREATE TABLE IF NOT EXISTS ad_rewards (

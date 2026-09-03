@@ -11,6 +11,8 @@ const UNDO_STACK_LIMIT := 50
 signal puzzle_completed(elapsed_seconds: float)
 signal game_over(mistake_count: int)
 signal mistake_made(mistake_count: int, x: int, y: int)
+# 백그라운드 퍼즐 생성이 끝나 current_puzzle을 쓸 수 있게 됐다.
+signal generation_finished
 
 var current_puzzle: PuzzleModel
 var current_mode: GameMode = GameMode.NORMAL
@@ -18,26 +20,137 @@ var current_difficulty: SettingsManager.Difficulty = SettingsManager.Difficulty.
 var mistake_count: int = 0
 var mistake_limit: int = 5
 var elapsed_seconds: float = 0.0
+
+# 데일리 퍼즐 여부와 그 판이 속한 날짜("YYYYMMDD", UTC). 리더보드 제출은 "지금
+# 날짜"가 아니라 이 값을 쓴다 — UTC 자정을 걸쳐서 풀면 지금 날짜는 이미 다음
+# 날이라 토큰과 안 맞기 때문.
+#
+# 예전엔 is_daily_puzzle을 start_daily_puzzle()에서 true로만 켜고 어디서도 끄지
+# 않아서, 데일리를 실패한 뒤 "다시하기"로 무작위 판을 새로 만들면 그 판이 그대로
+# 오늘의 데일리 순위로 제출됐다(쉬운 판이 나올 때까지 리트라이하면 1위도 가능).
+# 이제 판을 시작하는 유일한 진입점인 begin_new_game()이 항상 이 두 값을 같이
+# 설정한다 — 호출부가 챙기지 않아도 어긋날 수 없다.
 var is_daily_puzzle: bool = false
+var daily_date: String = ""
 
 var _undo_stack: Array[Dictionary] = []
 
-func start_new_game(grid_size: int, clue_reveal_ratio: float, mode: GameMode, difficulty: SettingsManager.Difficulty, seed_value: int = -1) -> void:
+# ---------- 백그라운드 퍼즐 생성 ----------
+#
+# PuzzleGenerator.generate()는 보드를 만들고 PuzzleSolver로 검증하는 과정을
+# 반복하고, 그 뒤 _hide_clues()가 칸마다 solve()를 다시 돌린다. 16x16~20x20에서는
+# 이게 폰에서 수 초가 걸려서, 예전처럼 메인 스레드에서 동기로 부르면 "새 게임"을
+# 누른 순간 화면이 완전히 멈춘 것처럼 보였다.
+#
+# 이제 별도 Thread에서 생성하고, Game 씬이 generation_finished를 기다리는 동안
+# 로딩 화면을 보여준다. 생성 함수는 씬 트리를 전혀 건드리지 않는 순수 계산이라
+# 스레드에서 돌려도 안전하다.
+var _generation_thread: Thread = null
+var _generating: bool = false
+# 생성 요청마다 증가한다. 이전 요청이 끝나서 돌아왔는데 그 사이 새 요청이
+# 들어왔다면(씬을 빠르게 오갈 때) 낡은 결과를 버리기 위한 표식.
+var _generation_id: int = 0
+
+func is_generating() -> bool:
+	return _generating
+
+# 판을 시작하는 유일한 진입점. 즉시 반환하고, 실제 생성이 끝나면
+# generation_finished를 emit한다. 호출부는 씬을 바꾼 뒤 Game 씬에서 기다리면 된다.
+#
+# daily_date가 비어있지 않으면 데일리 퍼즐로 취급한다(시드는 서버가 준 값).
+func begin_new_game(
+	grid_size: int,
+	clue_reveal_ratio: float,
+	mode: GameMode,
+	difficulty: SettingsManager.Difficulty,
+	seed_value: int = -1,
+	p_daily_date: String = ""
+) -> void:
 	SaveManager.clear_saved_game()
 	current_mode = mode
 	current_difficulty = difficulty
+	is_daily_puzzle = p_daily_date != ""
+	daily_date = p_daily_date
 	mistake_count = 0
 	elapsed_seconds = 0.0
 	_undo_stack.clear()
+	current_puzzle = null
+
 	var actual_seed := seed_value if seed_value != -1 else randi()
-	current_puzzle = PuzzleGenerator.generate(actual_seed, grid_size, clue_reveal_ratio)
+	_generation_id += 1
+	_join_generation_thread()
+	_generating = true
+	_generation_thread = Thread.new()
+	_generation_thread.start(_generate_in_thread.bind(actual_seed, grid_size, clue_reveal_ratio, _generation_id))
 
+# 서버(GET /daily)가 내려준 시드/난이도/격자로 오늘의 데일리를 시작한다.
+# info는 LeaderboardClient.daily_fetched가 넘겨주는 Dictionary 그대로.
+#
+# 데일리는 전 세계가 같은 판을 풀어야 순위 비교가 의미 있으므로, 시드도 난이도도
+# 격자 크기도 전부 서버 값을 쓴다(사용자 개인 난이도 설정과 무관).
+func begin_daily_puzzle(info: Dictionary) -> void:
+	begin_new_game(
+		int(info["grid_size"]),
+		float(info["clue_reveal_ratio"]),
+		GameMode.CHALLENGE,
+		info["difficulty"],
+		int(info["seed"]),
+		String(info["date"])
+	)
 
-# 데일리 퍼즐은 전 세계가 같은 판을 풀어야 리더보드 비교가 의미 있어서, 사용자
-# 개인 난이도 설정과 무관하게 요일로 난이도를 고정한다: 월~목=보통, 금~일=어려움.
-# (예전엔 SettingsManager.difficulty를 그대로 써서, 시드는 같아도 그리드
-# 크기·클루 비율이 사람마다 달라 사실상 다른 퍼즐이었다 — 리더보드 비교 자체가
-# 무의미했던 버그.) Time.get_date_dict_from_system()의 weekday는 0=일요일.
+# 게임오버 후 "다시하기".
+#   - 데일리: 반드시 같은 판을 다시 푼다. 판은 이미 메모리에 있으므로 재생성 없이
+#     진행 상황만 지운다(즉시 시작). 다른 판을 새로 만들어 주면 그게 곧
+#     "쉬운 판이 나올 때까지 돌리기"가 되어 순위표가 무의미해진다.
+#   - 일반 게임: 같은 난이도/격자로 새 무작위 판을 만든다(재도전의 재미).
+func restart_current_puzzle() -> void:
+	if current_puzzle == null:
+		return
+	if is_daily_puzzle:
+		_reset_progress()
+		SaveManager.clear_saved_game()
+	else:
+		begin_new_game(current_puzzle.size, current_puzzle.clue_reveal_ratio, current_mode, current_difficulty)
+
+# 판(정답/클루)은 그대로 두고 플레이어의 진행 상황만 초기화한다.
+func _reset_progress() -> void:
+	var size := current_puzzle.size
+	for y in size:
+		for x in size:
+			current_puzzle.cell_states[y][x] = CellState.EMPTY
+			current_puzzle.memo_colors[y][x] = -1
+	mistake_count = 0
+	elapsed_seconds = 0.0
+	_undo_stack.clear()
+
+func _generate_in_thread(seed_value: int, grid_size: int, clue_reveal_ratio: float, generation_id: int) -> void:
+	var model := PuzzleGenerator.generate(seed_value, grid_size, clue_reveal_ratio)
+	call_deferred("_on_generation_complete", model, generation_id)
+
+func _on_generation_complete(model: PuzzleModel, generation_id: int) -> void:
+	if generation_id != _generation_id:
+		return  # 그 사이 새 요청이 들어왔다 — 낡은 결과는 버린다.
+	_join_generation_thread()
+	current_puzzle = model
+	_generating = false
+	generation_finished.emit()
+
+func _join_generation_thread() -> void:
+	if _generation_thread != null:
+		if _generation_thread.is_started():
+			_generation_thread.wait_to_finish()
+		_generation_thread = null
+
+func _exit_tree() -> void:
+	_join_generation_thread()
+
+# ---------- 데일리 난이도(화면 표시용 사본) ----------
+#
+# 실제로 어떤 판을 푸는지는 항상 서버(GET /daily)가 정한다. 아래 두 함수는 메인
+# 화면 카드/리더보드 날짜 탭이 "오늘은 몇x몇짜리인지"를 요청 없이 미리 보여주기
+# 위한 사본일 뿐이다 — backend/leaderboard/src/index.js의 dailyDifficultyForDate와
+# 같은 규칙(월~목=보통, 금~일=어려움)을 유지해야 한다.
+# Time.get_date_dict_from_system()의 weekday는 0=일요일.
 static func daily_difficulty_for_weekday(weekday: int) -> SettingsManager.Difficulty:
 	match weekday:
 		1, 2, 3, 4:
@@ -45,7 +158,6 @@ static func daily_difficulty_for_weekday(weekday: int) -> SettingsManager.Diffic
 		_:
 			return SettingsManager.Difficulty.HARD
 
-# 메인 화면 카드가 퍼즐을 시작하지 않고도 "오늘은 몇x몇인지" 미리 보여줄 때 쓴다.
 static func today_daily_preset() -> Dictionary:
 	var weekday: int = Time.get_date_dict_from_system(true).weekday
 	var difficulty := daily_difficulty_for_weekday(weekday)
@@ -56,11 +168,7 @@ static func today_daily_preset() -> Dictionary:
 		"clue_reveal_ratio": preset["clue_reveal_ratio"],
 	}
 
-func start_daily_puzzle() -> void:
-	is_daily_puzzle = true
-	var daily := today_daily_preset()
-	var today_seed := _seed_from_date()
-	start_new_game(daily["grid_size"], daily["clue_reveal_ratio"], GameMode.CHALLENGE, daily["difficulty"], today_seed)
+# ---------- 플레이 ----------
 
 func set_cell_state(x: int, y: int, state: CellState, memo_color: int = -1) -> void:
 	if current_puzzle == null:
@@ -97,7 +205,3 @@ func _register_mistake(x: int, y: int) -> void:
 	mistake_made.emit(mistake_count, x, y)
 	if mistake_count >= mistake_limit:
 		game_over.emit(mistake_count)
-
-func _seed_from_date() -> int:
-	var date := Time.get_date_dict_from_system(true)
-	return date.year * 10000 + date.month * 100 + date.day

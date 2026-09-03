@@ -37,6 +37,38 @@ static func styled_label(text: String, color: Color, font_size: int) -> Label:
 static func pin_default_font(control: Control) -> void:
 	control.add_theme_font_override("font", ThemeDB.fallback_font)
 
+# 화면 하단에 잠깐 떠올랐다 사라지는 알림. parent에 직접 붙이므로, 상태가 바뀔
+# 때마다 자식을 전부 지우고 다시 그리는 화면에서는 _refresh() "뒤에" 호출해야
+# 토스트가 같이 지워지지 않는다.
+static func show_toast(parent: Node, colors: Dictionary, text: String, seconds: float = 1.6, bottom_offset: float = 90.0) -> void:
+	var toast := PanelContainer.new()
+	toast.add_theme_stylebox_override("panel", panel_style(colors.bg_inverse, 999))
+	toast.anchor_left = 0.5
+	toast.anchor_right = 0.5
+	toast.anchor_top = 1.0
+	toast.anchor_bottom = 1.0
+	toast.offset_top = -bottom_offset
+	toast.offset_bottom = -(bottom_offset - 50.0)
+	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		margin.add_theme_constant_override(side, 16)
+	for side in ["margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 10)
+	toast.add_child(margin)
+
+	var label := styled_label(text, colors.text_oninverse, 12)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size = Vector2(0, 0)
+	margin.add_child(label)
+
+	parent.add_child(toast)
+	await parent.get_tree().create_timer(seconds).timeout
+	if is_instance_valid(toast):
+		toast.queue_free()
+
 static func spacer(min_height: float = 0.0, min_width: float = 0.0) -> Control:
 	var control := Control.new()
 	control.custom_minimum_size = Vector2(min_width, min_height)

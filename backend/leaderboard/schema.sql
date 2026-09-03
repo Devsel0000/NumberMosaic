@@ -1,12 +1,14 @@
 -- 데일리모자이크 리더보드 D1 스키마.
 -- 적용: npx wrangler d1 execute mosaic-leaderboard --remote --file=./schema.sql
+--
+-- 전부 IF NOT EXISTS라 이미 배포된 DB에 다시 실행해도 안전하다(기존 데이터 유지).
 
 CREATE TABLE IF NOT EXISTS scores (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uid TEXT NOT NULL,
   nickname TEXT NOT NULL,
-  puzzle_date TEXT NOT NULL,       -- "YYYYMMDD", 데일리 퍼즐 시드 날짜 (기기 로컬 기준)
-  difficulty INTEGER NOT NULL,     -- SettingsManager.Difficulty 값과 동일 (0=쉬움,1=보통,2=어려움,3=커스텀)
+  puzzle_date TEXT NOT NULL,       -- "YYYYMMDD", 데일리 퍼즐 시드 날짜 (UTC 기준)
+  difficulty INTEGER NOT NULL,     -- SettingsManager.Difficulty 값 (데일리는 1=보통 또는 2=어려움만)
   elapsed_seconds REAL NOT NULL,
   mistake_count INTEGER NOT NULL,
   submitted_at INTEGER NOT NULL    -- unix seconds
@@ -19,6 +21,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_scores_uid_date_diff
 -- 순위 조회(날짜+난이도로 필터 후 시간순 정렬)용 인덱스.
 CREATE INDEX IF NOT EXISTS idx_scores_rank_lookup
   ON scores(puzzle_date, difficulty, elapsed_seconds);
+
+-- 제출 토큰 1회용 처리. GET /daily가 발급한 토큰의 nonce를 여기 넣어보고,
+-- 이미 있으면(PRIMARY KEY 충돌) 그 토큰으로는 다시 제출할 수 없다 —
+-- 네트워크에서 토큰을 캡처해 더 빠른 시간으로 재제출하는 리플레이를 막는다.
+--
+-- 정리(선택): 토큰 유효기간이 24시간이므로 그보다 오래된 줄은 지워도 된다.
+--   DELETE FROM used_daily_tokens WHERE used_at < strftime('%s','now') - 172800;
+CREATE TABLE IF NOT EXISTS used_daily_tokens (
+  nonce TEXT PRIMARY KEY,
+  uid TEXT NOT NULL,
+  puzzle_date TEXT NOT NULL,
+  used_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_used_daily_tokens_cleanup
+  ON used_daily_tokens(used_at);
 
 -- 불쾌한 닉네임 신고. 자동 조치는 없고 사람이 손으로 확인해서 처리한다
 -- (README.md의 "신고 확인" 쿼리 참고).
@@ -33,5 +51,11 @@ CREATE TABLE IF NOT EXISTS reports (
   created_at INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'open'
 );
+
+-- 같은 사람이 같은 대상을 같은 날짜로 반복 신고해도 한 줄만 남긴다(연타로 D1을
+-- 채우는 걸 막고, 검수 큐도 깨끗하게 유지). handleReport의 ON CONFLICT가 이 인덱스를
+-- 대상으로 한다.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_dedup
+  ON reports(reporter_uid, target_uid, puzzle_date);
 
 CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status, created_at);

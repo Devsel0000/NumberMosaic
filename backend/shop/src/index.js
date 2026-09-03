@@ -49,8 +49,9 @@ const DAILY_CHALLENGE_PIX = 10;
 const AD_REWARD_PIX = 50;
 const AD_REWARD_DAILY_CAP = 2;
 
-const MAX_UID_LEN = 32;
+const MAX_UID_LEN = 64;
 const REWARD_TOKEN_VALID_SECONDS = 24 * 3600;
+const DATE_SLOP_DAYS = 1; // 기기와 서버(UTC)의 날짜 경계 오차 허용 범위
 
 const CORS_HEADERS = {
 	"Access-Control-Allow-Origin": "*",
@@ -68,6 +69,33 @@ function json(data, status = 200) {
 function todayUtc() {
 	const d = new Date();
 	return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+// "YYYYMMDD" → 그 날 00:00 UTC의 밀리초. 형식이 틀렸거나 실제로 존재하지 않는
+// 날짜(예: 20259999, 20260231)면 null.
+function dateToUtcMs(dateStr) {
+	if (!/^\d{8}$/.test(dateStr)) return null;
+	const y = Number(dateStr.slice(0, 4));
+	const m = Number(dateStr.slice(4, 6));
+	const d = Number(dateStr.slice(6, 8));
+	const ms = Date.UTC(y, m - 1, d);
+	const back = new Date(ms);
+	if (back.getUTCFullYear() !== y || back.getUTCMonth() !== m - 1 || back.getUTCDate() !== d) {
+		return null;
+	}
+	return ms;
+}
+
+// 보상 청구에서 가장 중요한 검증. 예전엔 날짜를 /^\d{8}$/로만 확인해서, 하루
+// 한 번 제한(daily_rewards의 PK)이 "날짜당" 제한일 뿐이라는 걸 그대로 악용할 수
+// 있었다 — date=19700101, 19700102, ... 로 바꿔가며 호출하면 300만 개가 넘는
+// 서로 다른 날짜로 픽을 무한 발급받을 수 있었다. 이제 오늘 ±1일만 허용한다.
+function withinDateSlop(dateStr) {
+	const ms = dateToUtcMs(dateStr);
+	if (ms === null) return false;
+	const day = Math.floor(ms / 86400000);
+	const today = Math.floor(Date.now() / 86400000);
+	return Math.abs(day - today) <= DATE_SLOP_DAYS;
 }
 
 function base64UrlEncode(bytes) {
@@ -324,6 +352,7 @@ async function mintRewardToken(env, uid, date, rewardType, difficulty) {
 		date,
 		reward_type: rewardType,
 		difficulty,
+		nonce: crypto.randomUUID(),
 		issued_at: Math.floor(Date.now() / 1000),
 	});
 	const payloadBytes = encoder.encode(payload);
@@ -332,32 +361,31 @@ async function mintRewardToken(env, uid, date, rewardType, difficulty) {
 	return `${base64UrlEncode(payloadBytes)}.${base64UrlEncode(signature)}`;
 }
 
+// 서명·유효기간·바인딩된 값이 전부 맞으면 payload를, 아니면 null을 돌려준다
+// (nonce를 호출부에서 소비해야 해서 bool이 아니라 payload를 반환한다).
 async function verifyRewardToken(env, token, uid, date, rewardType, difficulty) {
-	if (typeof token !== "string" || !token.includes(".")) return false;
+	if (typeof token !== "string" || !token.includes(".")) return null;
 	const [payloadB64, sigB64] = token.split(".");
-	let payloadBytes, payload;
+	let payloadBytes, payload, sigBytes;
 	try {
 		payloadBytes = base64UrlDecode(payloadB64);
 		payload = JSON.parse(new TextDecoder().decode(payloadBytes));
-	} catch (_e) {
-		return false;
-	}
-	if (payload.uid !== uid || payload.date !== date || payload.reward_type !== rewardType || payload.difficulty !== difficulty) {
-		return false;
-	}
-	if (typeof payload.issued_at !== "number") return false;
-	const now = Math.floor(Date.now() / 1000);
-	if (now - payload.issued_at > REWARD_TOKEN_VALID_SECONDS || payload.issued_at > now + 60) {
-		return false;
-	}
-	let sigBytes;
-	try {
 		sigBytes = base64UrlDecode(sigB64);
 	} catch (_e) {
-		return false;
+		return null;
+	}
+	if (payload.uid !== uid || payload.date !== date || payload.reward_type !== rewardType || payload.difficulty !== difficulty) {
+		return null;
+	}
+	if (typeof payload.nonce !== "string" || payload.nonce === "") return null;
+	if (typeof payload.issued_at !== "number") return null;
+	const now = Math.floor(Date.now() / 1000);
+	if (now - payload.issued_at > REWARD_TOKEN_VALID_SECONDS || payload.issued_at > now + 60) {
+		return null;
 	}
 	const key = await importHmacKey(env);
-	return crypto.subtle.verify("HMAC", key, sigBytes, payloadBytes);
+	const valid = await crypto.subtle.verify("HMAC", key, sigBytes, payloadBytes);
+	return valid ? payload : null;
 }
 
 async function handleRewardToken(request, env) {
@@ -368,7 +396,7 @@ async function handleRewardToken(request, env) {
 	const difficulty = Number(url.searchParams.get("difficulty"));
 
 	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
-	if (!/^\d{8}$/.test(date)) return json({ error: "invalid_date" }, 400);
+	if (!withinDateSlop(date)) return json({ error: "invalid_date" }, 400);
 	if (rewardType !== "daily_challenge" && rewardType !== "normal_mode") {
 		return json({ error: "invalid_reward_type" }, 400);
 	}
@@ -394,7 +422,8 @@ async function handleClaimReward(request, env) {
 	const difficulty = Number(body.difficulty);
 
 	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
-	if (!/^\d{8}$/.test(date)) return json({ error: "invalid_date" }, 400);
+	// 날짜를 오늘 ±1일로 제한하는 이 한 줄이 "임의 날짜로 픽 무한 발급" 구멍을 막는다.
+	if (!withinDateSlop(date)) return json({ error: "invalid_date" }, 400);
 	if (rewardType !== "daily_challenge" && rewardType !== "normal_mode") {
 		return json({ error: "invalid_reward_type" }, 400);
 	}
@@ -402,63 +431,100 @@ async function handleClaimReward(request, env) {
 		return json({ error: "invalid_difficulty" }, 400);
 	}
 
-	const tokenValid = await verifyRewardToken(env, body.token, uid, date, rewardType, difficulty);
-	if (!tokenValid) {
+	const payload = await verifyRewardToken(env, body.token, uid, date, rewardType, difficulty);
+	if (payload === null) {
 		return json({ error: "invalid_or_missing_token" }, 401);
 	}
 
 	const now = Math.floor(Date.now() / 1000);
+	const db = env.mosaic_shop;
+
+	// nonce 소비를 항상 지급 쓰기와 같은 batch(암묵적 트랜잭션)에 넣는다. 이미 쓴
+	// 토큰이면 PRIMARY KEY 충돌로 batch 전체가 롤백되므로 "토큰만 소비되고 지급은
+	// 안 됨"이나 그 반대가 생기지 않는다. 지급할 게 없는 경로(이미 청구함)에서는
+	// 토큰을 소비하지 않고 그대로 둔다 — 재시도해도 같은 응답이 나오면 그만이다.
+	const consumeNonce = db
+		.prepare("INSERT INTO used_reward_tokens (nonce, uid, reward_date, reward_type, used_at) VALUES (?1, ?2, ?3, ?4, ?5)")
+		.bind(payload.nonce, uid, date, rewardType, now);
+
+	const creditStatement = (amount) =>
+		db
+			.prepare(
+				`INSERT INTO pix_balances (uid, balance) VALUES (?1, ?2)
+				 ON CONFLICT(uid) DO UPDATE SET balance = balance + excluded.balance`
+			)
+			.bind(uid, amount);
 
 	if (rewardType === "daily_challenge") {
-		const existing = await env.mosaic_shop
+		const existing = await db
 			.prepare("SELECT pix_granted FROM daily_rewards WHERE uid = ?1 AND reward_date = ?2 AND reward_type = 'daily_challenge'")
 			.bind(uid, date)
 			.first();
 		if (existing) {
 			return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
 		}
-		await env.mosaic_shop
-			.prepare(
-				`INSERT INTO daily_rewards (uid, reward_date, reward_type, tier, pix_granted, claimed_at)
-				 VALUES (?1, ?2, 'daily_challenge', 0, ?3, ?4)`
-			)
-			.bind(uid, date, DAILY_CHALLENGE_PIX, now)
-			.run();
-		await creditPix(env, uid, DAILY_CHALLENGE_PIX);
+		try {
+			await db.batch([
+				consumeNonce,
+				db
+					.prepare(
+						`INSERT INTO daily_rewards (uid, reward_date, reward_type, tier, pix_granted, claimed_at)
+						 VALUES (?1, ?2, 'daily_challenge', 0, ?3, ?4)`
+					)
+					.bind(uid, date, DAILY_CHALLENGE_PIX, now),
+				creditStatement(DAILY_CHALLENGE_PIX),
+			]);
+		} catch (_e) {
+			// 이미 쓴 토큰이거나 그 사이에 다른 요청이 먼저 청구했다.
+			return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
+		}
 		return json({ ok: true, pix_granted: DAILY_CHALLENGE_PIX, balance: await getBalance(env, uid) });
 	}
 
 	// normal_mode: 그날 깬 최고 난이도 기준. 이미 그날 더 쉬운 난이도로 받았으면
 	// 차액만, 이미 같거나 더 어려운 난이도로 받았으면 추가 지급 없음.
 	const targetPix = NORMAL_MODE_PIX[difficulty];
-	const existing = await env.mosaic_shop
+	const existing = await db
 		.prepare("SELECT tier, pix_granted FROM daily_rewards WHERE uid = ?1 AND reward_date = ?2 AND reward_type = 'normal_mode'")
 		.bind(uid, date)
 		.first();
 
 	if (!existing) {
-		await env.mosaic_shop
-			.prepare(
-				`INSERT INTO daily_rewards (uid, reward_date, reward_type, tier, pix_granted, claimed_at)
-				 VALUES (?1, ?2, 'normal_mode', ?3, ?4, ?5)`
-			)
-			.bind(uid, date, difficulty, targetPix, now)
-			.run();
-		await creditPix(env, uid, targetPix);
+		try {
+			await db.batch([
+				consumeNonce,
+				db
+					.prepare(
+						`INSERT INTO daily_rewards (uid, reward_date, reward_type, tier, pix_granted, claimed_at)
+						 VALUES (?1, ?2, 'normal_mode', ?3, ?4, ?5)`
+					)
+					.bind(uid, date, difficulty, targetPix, now),
+				creditStatement(targetPix),
+			]);
+		} catch (_e) {
+			return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
+		}
 		return json({ ok: true, pix_granted: targetPix, balance: await getBalance(env, uid) });
 	}
 
 	if (difficulty > existing.tier) {
-		const delta = targetPix - existing.pix_granted;
-		await env.mosaic_shop
-			.prepare(
-				`UPDATE daily_rewards SET tier = ?3, pix_granted = ?4, claimed_at = ?5
-				 WHERE uid = ?1 AND reward_date = ?2 AND reward_type = 'normal_mode'`
-			)
-			.bind(uid, date, difficulty, targetPix, now)
-			.run();
-		if (delta > 0) await creditPix(env, uid, delta);
-		return json({ ok: true, pix_granted: Math.max(delta, 0), balance: await getBalance(env, uid) });
+		const delta = Math.max(targetPix - existing.pix_granted, 0);
+		const statements = [
+			consumeNonce,
+			db
+				.prepare(
+					`UPDATE daily_rewards SET tier = ?3, pix_granted = ?4, claimed_at = ?5
+					 WHERE uid = ?1 AND reward_date = ?2 AND reward_type = 'normal_mode'`
+				)
+				.bind(uid, date, difficulty, targetPix, now),
+		];
+		if (delta > 0) statements.push(creditStatement(delta));
+		try {
+			await db.batch(statements);
+		} catch (_e) {
+			return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
+		}
+		return json({ ok: true, pix_granted: delta, balance: await getBalance(env, uid) });
 	}
 
 	return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });

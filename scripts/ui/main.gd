@@ -29,8 +29,12 @@ var _new_game_expanded: bool = false
 var _profile_open: bool = false
 var _profile_editing: bool = false
 var _nickname_draft: String = ""
+# 데일리 시드를 서버에서 받아오는 중 — 버튼을 잠그고 표시를 바꾼다.
+var _daily_loading: bool = false
 
 func _ready() -> void:
+	LeaderboardClient.daily_fetched.connect(_on_daily_fetched)
+	LeaderboardClient.daily_fetch_failed.connect(_on_daily_fetch_failed)
 	_refresh()
 
 func _refresh() -> void:
@@ -146,9 +150,9 @@ func _build_daily_card() -> PanelContainer:
 	content_row.add_theme_constant_override("separation", 14)
 	vbox.add_child(content_row)
 
-	# 데일리 퍼즐은 요일로 난이도가 고정돼 있어서(GameManager.today_daily_preset —
-	# 전 세계가 같은 판을 풀어야 리더보드 비교가 의미 있음) 사용자 개인 설정
-	# (SettingsManager.grid_size)이 아니라 이걸 보여줘야 한다.
+	# 데일리 퍼즐의 실제 시드/난이도/격자는 서버가 정한다(GET /daily). 여기 표시값은
+	# 요청 없이 미리 보여주기 위한 로컬 사본이고(서버와 같은 요일 규칙),
+	# 실제로 시작할 때는 항상 서버 응답을 쓴다 — GameManager.begin_daily_puzzle 참고.
 	var daily := GameManager.today_daily_preset()
 	var daily_label: String = DIFFICULTY_INFO[daily["difficulty"]]["label"]
 	var desc := "%d×%d(%s) · 실수 %d회 제한" % [daily["grid_size"], daily["grid_size"], daily_label, GameManager.mistake_limit]
@@ -157,8 +161,11 @@ func _build_daily_card() -> PanelContainer:
 	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content_row.add_child(desc_label)
 
-	var challenge_button := _build_pill_button("도전하기", _colors.accent, _colors.text_oninverse)
+	var challenge_button := _build_pill_button(
+		"불러오는 중" if _daily_loading else "도전하기", _colors.accent, _colors.text_oninverse
+	)
 	challenge_button.custom_minimum_size = Vector2(112, 46)
+	challenge_button.disabled = _daily_loading
 	challenge_button.pressed.connect(_on_daily_puzzle_pressed)
 	content_row.add_child(challenge_button)
 
@@ -314,7 +321,10 @@ func _build_nickname_editor() -> HBoxContainer:
 	save_button.text = "저장"
 	save_button.focus_mode = Control.FOCUS_NONE
 	UIKit.apply_flat_button(save_button, _colors.accent, _colors.text_oninverse, 999)
-	save_button.pressed.connect(_on_nickname_save_pressed.bind(line_edit.text))
+	# .bind(line_edit.text)로 연결하면 "지금 이 순간의 텍스트"(= 편집 시작 시점의
+	# 원래 닉네임)가 캡처돼서, 사용자가 뭘 입력하든 저장 버튼은 항상 옛 값을
+	# 저장했다(엔터로 제출할 때만 정상 동작). 눌린 시점에 읽도록 람다로 감싼다.
+	save_button.pressed.connect(func() -> void: _on_nickname_save_pressed(line_edit.text))
 	row.add_child(save_button)
 
 	return row
@@ -412,16 +422,34 @@ func _on_new_game_toggle_pressed() -> void:
 func _on_difficulty_card_pressed(difficulty: SettingsManager.Difficulty) -> void:
 	SettingsManager.apply_difficulty(difficulty)
 	SettingsManager.save_settings()
-	GameManager.is_daily_puzzle = false
 	var mode := GameManager.GameMode.CHALLENGE if SettingsManager.challenge_mode_default else GameManager.GameMode.NORMAL
-	GameManager.start_new_game(SettingsManager.grid_size, SettingsManager.clue_reveal_ratio, mode, SettingsManager.difficulty)
+	# 생성은 백그라운드 스레드에서 돌고, Game 씬이 로딩 화면을 띄운 채 기다린다.
+	# (예전엔 여기서 동기로 생성해서 큰 격자를 고르면 몇 초씩 화면이 멈췄다.)
+	GameManager.begin_new_game(SettingsManager.grid_size, SettingsManager.clue_reveal_ratio, mode, SettingsManager.difficulty)
 	AdManager.add_ad_count_for_difficulty(SettingsManager.difficulty)
 	get_tree().change_scene_to_file(GAME_SCENE)
 
+# 데일리는 서버가 내려주는 시드로만 시작한다. 로컬에서 시드를 만들어버리면 남들이
+# 푼 판과 다른 판을 풀게 되어 순위 비교가 무의미해지므로, 못 받아오면 시작하지
+# 않고 안내만 한다(일반 "새 게임"은 오프라인에서도 그대로 된다).
 func _on_daily_puzzle_pressed() -> void:
-	GameManager.start_daily_puzzle()
-	AdManager.add_ad_count_for_difficulty(GameManager.current_difficulty)
+	if _daily_loading:
+		return
+	_daily_loading = true
+	_refresh()
+	LeaderboardClient.fetch_daily()
+
+func _on_daily_fetched(info: Dictionary) -> void:
+	_daily_loading = false
+	GameManager.begin_daily_puzzle(info)
+	AdManager.add_ad_count_for_difficulty(info["difficulty"])
 	get_tree().change_scene_to_file(GAME_SCENE)
+
+func _on_daily_fetch_failed() -> void:
+	_daily_loading = false
+	# _refresh()가 자식을 전부 지우므로 토스트는 반드시 그 뒤에 띄운다.
+	_refresh()
+	UIKit.show_toast(self, _colors, "오늘의 데일리 퍼즐을 불러오지 못했어요. 네트워크 상태를 확인해주세요.", 2.4)
 
 func _on_settings_pressed() -> void:
 	get_tree().change_scene_to_file(SETTINGS_SCENE)
