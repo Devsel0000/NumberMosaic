@@ -4,10 +4,13 @@ extends Control
 # docs/design/Game.dc.html 목업 기준 + 아래는 목업에 없어서 이번에 새로 추가한 것:
 #   - 격자 확대/축소: 두 손가락 핀치(모바일) / Ctrl+휠·트랙패드 확대제스처(데스크톱,
 #     여기서는 Godot 에디터로 직접 렌더링을 못 봐서 데스크톱에서도 테스트 가능하게).
-#   - "완료확인" 버튼: 이미 매 수마다 자동으로 정답 여부를 확인하므로(뒷단), 이
-#     버튼은 정답과 몇 칸 일치하는지 개수만 토스트로 보여준다(어느 칸이 틀렸는지는
-#     안 알려줌 — 힌트가 아니라 진행 상황 확인용).
 #   - "한 칸 공개"/"틀린 곳 확인" 힌트 트레이는 목업처럼 미구현 placeholder로 둠.
+#
+# "완료확인" 버튼(목업엔 있었음)은 제거했다: 이미 매 수마다 자동으로 정답 여부를
+# 확인하므로(GameManager.set_cell_state) 새 정보를 주지 않았고, 메모만 해둔
+# 칸까지 "안 채움"으로 세어서 메모를 많이 쓸수록 오히려 낮은 숫자가 나와
+# 혼란스러웠다. 자리는 나중에 "한 칸 공개"/"틀린 곳 확인" 힌트가 실제로
+# 구현되면 그쪽에 쓴다.
 
 const GAME_OVER_SCENE := "res://scenes/GameOver.tscn"
 const PUZZLE_COMPLETE_SCENE := "res://scenes/PuzzleComplete.tscn"
@@ -15,7 +18,20 @@ const MAIN_SCENE := "res://scenes/Main.tscn"
 
 const CELL_MIN_SIZE := 24
 const CELL_MAX_SIZE := 64
-const GRID_HEIGHT_RATIO := 0.42  # TopBar/힌트 트레이/툴바 등에 내줄 여유를 감안한 세로 사용 비율
+# 격자에 세로로 내줄 뷰포트 비율. TopBar/힌트 트레이/툴바가 실제로 차지하는
+# 고정 픽셀 높이는 프로젝트 기준 해상도(540x960)에서 약 203px이고, 이 값은
+# 화면 폭과 무관하다 — 즉 "그릴 수 있는 실제 최대 세로 공간"은 항상
+# (뷰포트 높이 - 203)이고, 그 비율은 뷰포트가 960일 때 약 0.79다.
+#
+# 예전 값(0.42)은 이보다 한참 낮아서, 가로 폭(540 - 여백32 = 508)이 실제
+# 병목인데도 세로 쪽이 먼저 칸 크기를 깎아버렸다 — 12x12에서 칸이 33px에
+# 그치고, 20x20은 계산값이 CELL_MIN_SIZE(24)보다 작아져서 강제로 24로
+# 올려치기까지 됐다(격자가 표시 영역보다 커져서 살짝 잘리는 원인).
+#
+# 0.6이면 세로 예산이 항상 폭 예산(508px)보다 넉넉해서 실질적으로 폭이 병목이
+# 되고(칸이 실제로 커짐: 12x12 기준 33px → 42px, 약 +27%), 그러면서도 하드
+# 리밋(0.79)까지 24%p 여유를 남겨 세로가 더 짧은 기기에서도 잘리지 않는다.
+const GRID_HEIGHT_RATIO := 0.6
 const WRONG_FLASH_SECONDS := 0.4
 const MEMO_SWATCH_SIZE := 34
 const TOAST_SECONDS := 1.6
@@ -31,15 +47,25 @@ const WHEEL_ZOOM_STEP := 0.1
 const CELL_FILLED_FONT := Color("#FAFAFA")
 const CELL_WHITE_FONT := Color("#202020")
 
-# 목업의 메모 색상 팔레트(6종) 그대로 사용 — 인덱스가 PuzzleModel.memo_colors에
-# 그대로 저장된다.
+# 메모 색상 팔레트(6종). 인덱스가 PuzzleModel.memo_colors에 그대로 저장되므로
+# 순서를 바꾸면 안 된다(이미 저장된 판의 메모 색이 달라져 보인다).
+#
+# 목업의 원래 팔레트(빨/주/노/초/파/보)는 정상 시각 기준으로는 문제없지만,
+# Viénot 방식으로 적록색약(D형·P형)을 시뮬레이션해서 CIE Lab 거리(ΔE)를 재보면
+# 파랑-보라가 ΔE 6~7, 빨강-초록이 ΔE 11까지 붙어서(20 미만이면 실사용에서 거의
+# 구분 불가) 남성 약 8명 중 1명에게는 메모 색 구분이 사실상 안 됐다.
+# 이 팔레트는 정상/D형/P형/청황색약 4가지 시뮬레이션 전부에서 모든 색상 쌍이
+# ΔE 25 이상이 되도록 담금질(simulated annealing)로 고른 것 — 대비(WCAG contrast,
+# CELL_WHITE_FONT #202020 기준)도 최소 5.0으로 기존 팔레트의 최소치(4.8)보다
+# 오히려 높다. 밝기(lightness)를 색상마다 다르게 둬서 색상환만으로는 구분 못 하는
+# 경우에도 명암 차이로 구분되게 했다(적록색약에 특히 효과적인 방법).
 const MEMO_COLORS: Array[Color] = [
-	Color("#E06666"),
-	Color("#E0954D"),
-	Color("#E0C34D"),
-	Color("#7FB37F"),
-	Color("#6699CC"),
-	Color("#9B7FBF"),
+	Color("#EC6E64"), # 산호
+	Color("#D8E16F"), # 라임
+	Color("#DEEDBF"), # 민트
+	Color("#95D2D5"), # 시안
+	Color("#8682EF"), # 인디고
+	Color("#AB9CDE"), # 라벤더
 ]
 
 const DIFFICULTY_LABELS := {
@@ -69,7 +95,6 @@ var _fill_button: Button
 var _clear_button: Button
 var _memo_tool_button: Button
 var _undo_button: Button
-var _check_button: Button
 var _difficulty_label: Label
 var _time_label: Label
 var _mistake_dots: Array = []
@@ -513,10 +538,6 @@ func _build_toolbar() -> PanelContainer:
 	_undo_button.pressed.connect(_on_undo_pressed)
 	row.add_child(_undo_button)
 
-	_check_button = _build_tool_button("완료확인", false)
-	_check_button.pressed.connect(_on_check_pressed)
-	row.add_child(_check_button)
-
 	return panel
 
 func _build_tool_button(label_text: String, toggle: bool, active: bool = false) -> Button:
@@ -698,21 +719,6 @@ func _on_undo_pressed() -> void:
 	_update_top_bar()
 	if not _finished:
 		SaveManager.save_current_game()
-
-# 이미 매 수마다 자동으로 정답 여부를 확인하므로(GameManager.set_cell_state),
-# 이 버튼은 몇 칸이 정답과 일치하는지 개수만 알려준다 — 어느 칸이 틀렸는지는
-# 안 알려주므로 힌트가 아니라 진행 상황 확인용.
-func _on_check_pressed() -> void:
-	var puzzle := GameManager.current_puzzle
-	if puzzle == null or _finished:
-		return
-	var correct := 0
-	var total := puzzle.size * puzzle.size
-	for y in puzzle.size:
-		for x in puzzle.size:
-			if puzzle.is_cell_correct(x, y):
-				correct += 1
-	_show_toast("%d / %d칸 일치 — 계속 풀어보세요" % [correct, total])
 
 func _show_toast(text: String) -> void:
 	UIKit.show_toast(self, _colors, text, TOAST_SECONDS, 160.0)
