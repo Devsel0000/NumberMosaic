@@ -262,15 +262,22 @@ async function handleSubmit(request, env) {
 
 	const submittedAt = Math.floor(Date.now() / 1000);
 
+	// 정책: 그 날의 데일리는 "처음 성공한 한 번"만 리더보드에 반영된다. 데일리는
+	// 전 세계가 같은 판을 풀어야 순위 비교가 의미 있는데, 실패(또는 완료) 후
+	// 판을 다시 시작하면(재시도, 혹은 메인 화면에서 데일리를 다시 눌러도) 정답을
+	// 이미 부분적으로/완전히 알고 있는 채로 다시 풀 수 있다 — "연습해서 외운 뒤
+	// 깨끗한 판에서 블리츠"가 가능해져서 "다들 처음 보는 판을 푼다"는 전제가
+	// 깨진다. 그래서 (uid, puzzle_date, difficulty) 조합의 점수는 한 번
+	// 기록되면 이후 제출은 전부 무시한다(ON CONFLICT DO NOTHING) — 예전처럼
+	// "더 빠른 기록이면 갱신"하지 않는다. 재시도 자체는 막지 않는다: 계속
+	// 연습해서 완주해도 되지만, 그 결과는 리더보드에 반영되지 않을 뿐이다.
+	//
 	// nonce 소비와 점수 기록을 D1 batch(암묵적 트랜잭션)로 묶는다. nonce가 이미
 	// 쓰였으면 PRIMARY KEY 제약에 걸려 batch 전체가 롤백되므로, "토큰은 소비됐는데
 	// 점수는 안 들어감" 또는 그 반대가 생기지 않는다.
-	//
-	// nickname은 예전엔 제출할 때마다 무조건 덮어썼는데, 그러면 남의 uid만 알면
-	// 그 사람보다 빠른 시간을 만들 필요도 없이 이름만 아무거나로 바꿔치기할 수
-	// 있었다(닉네임 스푸핑). 이제 점수가 실제로 갱신될 때만 닉네임도 같이 갱신한다.
+	let results;
 	try {
-		await env.mosaic_leaderboard.batch([
+		results = await env.mosaic_leaderboard.batch([
 			env.mosaic_leaderboard
 				.prepare("INSERT INTO used_daily_tokens (nonce, uid, puzzle_date, used_at) VALUES (?1, ?2, ?3, ?4)")
 				.bind(payload.nonce, uid, puzzleDate, submittedAt),
@@ -278,17 +285,22 @@ async function handleSubmit(request, env) {
 				.prepare(
 					`INSERT INTO scores (uid, nickname, puzzle_date, difficulty, elapsed_seconds, mistake_count, submitted_at)
 					 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-					 ON CONFLICT(uid, puzzle_date, difficulty) DO UPDATE SET
-					   nickname = CASE WHEN excluded.elapsed_seconds < scores.elapsed_seconds THEN excluded.nickname ELSE scores.nickname END,
-					   elapsed_seconds = CASE WHEN excluded.elapsed_seconds < scores.elapsed_seconds THEN excluded.elapsed_seconds ELSE scores.elapsed_seconds END,
-					   mistake_count = CASE WHEN excluded.elapsed_seconds < scores.elapsed_seconds THEN excluded.mistake_count ELSE scores.mistake_count END,
-					   submitted_at = CASE WHEN excluded.elapsed_seconds < scores.elapsed_seconds THEN excluded.submitted_at ELSE scores.submitted_at END`
+					 ON CONFLICT(uid, puzzle_date, difficulty) DO NOTHING`
 				)
 				.bind(uid, nickname, puzzleDate, difficulty, elapsedSeconds, mistakeCount, submittedAt),
 		]);
 	} catch (_e) {
-		// 이 토큰으로는 이미 제출했다. 네트워크 재시도로 같은 요청이 두 번 올 수
-		// 있으므로 에러가 아니라 "이미 처리됨"으로 응답한다(멱등).
+		// 이 토큰(nonce)으로는 이미 제출했다. 네트워크 재시도로 같은 요청이 두 번
+		// 올 수 있으므로 에러가 아니라 "이미 처리됨"으로 응답한다(멱등).
+		return json({ ok: true, already_submitted: true, difficulty });
+	}
+
+	// DO NOTHING이 실제로 아무 것도 안 바꿨으면(오늘 기록이 이미 있었으면)
+	// changes가 0이다 — 그 경우도 "이미 제출됨"으로 알려준다. 토큰(nonce)
+	// 자체는 이번에 처음 쓰인 것이라도(재시도로 새로 GET /daily를 받았을 수
+	// 있으므로) 위 catch와는 다른 경로로 여기 도달한다.
+	const scoreInsertChanges = results?.[1]?.meta?.changes ?? 0;
+	if (scoreInsertChanges === 0) {
 		return json({ ok: true, already_submitted: true, difficulty });
 	}
 

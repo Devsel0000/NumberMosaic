@@ -6,7 +6,10 @@ extends Node
 
 signal scores_fetched(result: Dictionary)
 signal fetch_failed
-signal submit_finished(success: bool)
+# already_submitted가 true면 요청 자체는 성공했지만 오늘 이 판의 점수는 이미
+# 다른 시도(또는 이번 시도의 재전송)로 기록돼 있어서 반영되지 않았다는 뜻이다
+# (아래 "데일리 재도전 정책" 참고). success가 false면 always false.
+signal submit_finished(success: bool, already_submitted: bool)
 signal report_finished(success: bool)
 # 오늘(또는 지정 날짜)의 데일리 시드/난이도/격자 크기를 받아왔다.
 # info = {date, difficulty, grid_size, clue_reveal_ratio, seed}
@@ -79,16 +82,27 @@ func _on_daily_completed(result: int, response_code: int, _headers: PackedString
 		"seed": int(data["seed"]),
 	})
 
+# 데일리 재도전 정책: 그 날의 데일리는 "처음 성공한 한 번"만 리더보드에
+# 반영된다(서버가 (uid, puzzle_date, difficulty) 조합의 첫 기록만 유지하고
+# 이후 제출은 조용히 무시함 — backend/leaderboard/src/index.js의 handleSubmit
+# 참고). 재시도 자체는 막지 않는다 — 계속 연습해서 완주해도 되지만, 그 결과는
+# 이미 오늘 기록이 있으면 반영되지 않을 뿐이다. 그래서 이 함수는 실패했던 판을
+# 다시 풀어 완료했을 때도 항상 호출해도 안전하다(서버가 알아서 걸러줌).
+#
 # puzzle_date는 "지금 날짜"가 아니라 그 판이 속한 데일리 날짜를 넘겨야 한다 —
 # UTC 자정을 걸쳐서 푼 경우 지금 날짜로 보내면 토큰과 안 맞아 제출이 거부된다.
 func submit_score(puzzle_date: String, elapsed_seconds: float, mistake_count: int) -> void:
 	if not is_configured():
-		submit_finished.emit(false)
+		submit_finished.emit(false, false)
 		return
 	if _token == "" or _token_date != puzzle_date:
-		# 토큰 없이 보내봐야 서버가 401로 거절한다. 조용히 실패로 끝낸다.
-		submit_finished.emit(false)
-		return
+		# 캐시된 토큰이 없다 — 보통 앱을 껐다 켜서 저장된 데일리 판을 이어간
+		# 경우다(LeaderboardClient는 토큰을 세이브 파일에 저장하지 않고
+		# 메모리에만 들고 있음). 이 날짜로 토큰을 다시 받아본다 — 시드는
+		# 날짜에서 결정론적으로 유도되므로 새 토큰도 똑같은 판을 가리킨다.
+		if not await _refetch_token_for(puzzle_date):
+			submit_finished.emit(false, false)
+			return
 	var body := {
 		"uid": SettingsManager.uid,
 		"nickname": SettingsManager.nickname,
@@ -113,8 +127,28 @@ func submit_score(puzzle_date: String, elapsed_seconds: float, mistake_count: in
 		JSON.stringify(body)
 	)
 	if err != OK:
-		submit_finished.emit(false)
+		submit_finished.emit(false, false)
 		request.queue_free()
+
+# fetch_daily()를 호출해 완료될 때까지 기다리고, 그 결과로 puzzle_date에 맞는
+# 토큰이 실제로 준비됐는지 돌려준다. 공개 daily_fetched/daily_fetch_failed
+# 시그널을 그대로 재사용한다 — main.gd 등 다른 화면이 이 시점에 그 시그널을
+# 듣고 있어도(이론상 씬이 이미 바뀌어 연결이 끊겨 있지만) 부작용 없이 안전하다.
+func _refetch_token_for(puzzle_date: String) -> bool:
+	var done := false
+	var ok := false
+	var on_ok := func(_info: Dictionary) -> void:
+		done = true
+		ok = true
+	var on_fail := func() -> void:
+		done = true
+		ok = false
+	daily_fetched.connect(on_ok, CONNECT_ONE_SHOT)
+	daily_fetch_failed.connect(on_fail, CONNECT_ONE_SHOT)
+	fetch_daily(puzzle_date)
+	while not done:
+		await get_tree().process_frame
+	return ok and _token_date == puzzle_date
 
 # 신고엔 토큰이 필요 없다 — 순위 조작과 달리 남에게 손해를 끼치는 게 아니라
 # 그냥 "이 닉네임 좀 봐주세요"라는 제보라서, 아무나 눌러도 상관없다.
@@ -164,9 +198,17 @@ func fetch_scores(date_str: String = "") -> void:
 		fetch_failed.emit()
 		request.queue_free()
 
-func _on_submit_completed(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray, request: HTTPRequest) -> void:
+func _on_submit_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray, request: HTTPRequest) -> void:
 	request.queue_free()
-	submit_finished.emit(result == HTTPRequest.RESULT_SUCCESS and response_code == 200)
+	var success := result == HTTPRequest.RESULT_SUCCESS and response_code == 200
+	if not success:
+		submit_finished.emit(false, false)
+		return
+	var parser := JSON.new()
+	var already_submitted := false
+	if parser.parse(body.get_string_from_utf8()) == OK and typeof(parser.data) == TYPE_DICTIONARY:
+		already_submitted = bool(parser.data.get("already_submitted", false))
+	submit_finished.emit(true, already_submitted)
 
 func _on_fetch_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray, request: HTTPRequest) -> void:
 	request.queue_free()

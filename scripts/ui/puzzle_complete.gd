@@ -30,10 +30,23 @@ func _ready() -> void:
 	# 응답은 이 화면이 뜬 뒤에 도착하므로 여기서 받아서 토스트로 보여준다.
 	# pix_granted가 0이면(이미 오늘 받았거나 실패) 조용히 넘어간다.
 	ShopClient.reward_claimed.connect(_on_reward_claimed)
+	# 데일리 재도전 정책(처음 성공한 한 번만 리더보드 반영) 안내. game.gd가
+	# 완료 시점에 이미 제출을 보내놨고, 응답은 이 화면에서 받는다.
+	LeaderboardClient.submit_finished.connect(_on_submit_finished)
 
 func _on_reward_claimed(pix_granted: int, _balance: int) -> void:
 	if pix_granted > 0:
 		_show_pix_toast(pix_granted)
+
+# already_submitted는 "요청은 성공했지만 오늘 이 데일리 점수는 이미 다른 시도로
+# 기록돼 있어서 반영되지 않았다"는 뜻이다(정상 완료는 매번 제출을 시도하고
+# 서버가 처음 것만 남기므로, 두 번째 이후 완료마다 뜬다 — 스팸이 아니라 매번
+# 정확한 사실이다). 네트워크 실패(success == false)는 조용히 넘어간다 — 데일리
+# 완료 자체는 이미 로컬에 기록됐고, 순위 제출은 원래도 "되면 좋고 안 되면 마는"
+# 수준의 보너스라 실패를 알려서 불안하게 만들 필요가 없다.
+func _on_submit_finished(success: bool, already_submitted: bool) -> void:
+	if success and already_submitted:
+		UIKit.show_toast(self, _colors, "오늘 순위는 이미 기록돼 있어요 — 이번 판은 반영되지 않아요.", 2.4, 150.0)
 
 func _show_pix_toast(pix: int) -> void:
 	UIKit.show_toast(self, _colors, "픽 %d개 획득!" % pix, 2.0, 90.0, _colors.accent)
