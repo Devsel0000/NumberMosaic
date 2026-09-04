@@ -114,6 +114,50 @@ static func show_toast(
 	if is_instance_valid(toast):
 		toast.queue_free()
 
+# 지금 갖고 있는 픽을 보여주는 작은 알약. 픽을 쓸 수 있는 화면(홈/꾸미기/
+# 상점/게임)이 전부 같은 모양으로 쓴다.
+#
+# balance가 음수면 "아직 못 받아왔다"는 뜻이라 숫자 대신 —를 보여준다. 0으로
+# 보여주면 "픽이 없다"는 거짓말이 되고(이 프로젝트 기조상 안 됨), 아예 숨기면
+# 잔액이 도착할 때 옆 요소들이 밀리며 레이아웃이 튄다 — 자리는 잡아두되
+# 값만 비워두는 쪽이 둘 다 피한다.
+static func build_pix_chip(colors: Dictionary, balance: int, font_size: int = 14) -> PanelContainer:
+	var chip := PanelContainer.new()
+	chip.add_theme_stylebox_override("panel", panel_style(colors.bg_surface, 999, colors.grid_line, 1))
+	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		margin.add_theme_constant_override(side, 10)
+	for side in ["margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 5)
+	chip.add_child(margin)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	margin.add_child(row)
+
+	# ◆는 사용자가 고른 커스텀 폰트(꾸미기)에 없을 수 있어 항상 엔진 기본 폰트로
+	# 고정한다 — pin_default_font를 안 걸면 폰트에 따라 빈 네모로 깨진다.
+	var icon := styled_label("◆", colors.accent, font_size)
+	pin_default_font(icon)
+	row.add_child(icon)
+
+	row.add_child(styled_label("—" if balance < 0 else _format_thousands(balance), colors.text_primary, font_size))
+	return chip
+
+# 1234 -> "1,234". 픽 개수가 네 자리를 넘어가면 한눈에 안 읽혀서 끊어준다.
+static func _format_thousands(value: int) -> String:
+	var digits := str(absi(value))
+	var out := ""
+	var count := 0
+	for i in range(digits.length() - 1, -1, -1):
+		out = digits[i] + out
+		count += 1
+		if count % 3 == 0 and i > 0:
+			out = "," + out
+	return ("-" if value < 0 else "") + out
+
 static func spacer(min_height: float = 0.0, min_width: float = 0.0) -> Control:
 	var control := Control.new()
 	control.custom_minimum_size = Vector2(min_width, min_height)

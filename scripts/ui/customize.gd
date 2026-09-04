@@ -40,6 +40,9 @@ var _skin_name_draft: String = ""
 # 유일한 기준이고, 화면 진입 시 매번 새로 받아온다(로컬 캐시 없음 — 다른 기기로
 # 이미 산 걸 이 기기에서도 바로 보여줄 수 있게).
 var _owned_items: Array = []
+# 픽 잔액. -1이면 아직 못 받아옴(칩에 숫자 대신 —가 나온다). 이 화면에서
+# 프리미엄 색상/아이콘을 픽으로 사므로 얼마 갖고 있는지 항상 보여준다.
+var _pix_balance: int = -1
 
 # 미리보기 자리(스크롤 밖, 고정)와 스크롤 내용물(카테고리들) — 설정이 바뀔 때마다
 # 이 둘의 자식만 갈아끼운다. ScrollContainer 자체나 상단바/탭바는 다시 만들지
@@ -47,12 +50,17 @@ var _owned_items: Array = []
 # 그려서 매번 스크롤이 0으로 리셋됐었음).
 var _preview_slot: MarginContainer
 var _content: VBoxContainer
+# 상단바의 픽 잔액 칩이 들어가는 자리. 상단바 자체는 한 번만 만들어지므로
+# 잔액이 바뀌면 이 안의 자식만 갈아끼운다.
+var _pix_chip_slot: HBoxContainer
 
 func _ready() -> void:
 	_colors = Palette.current()
 	ShopClient.owned_items_fetched.connect(_on_owned_items_fetched)
 	ShopClient.item_purchased.connect(_on_item_purchased)
+	ShopClient.balance_fetched.connect(_on_balance_fetched)
 	ShopClient.fetch_owned_items(SettingsManager.uid)
+	ShopClient.fetch_balance(SettingsManager.uid)
 	_build_shell()
 	_refresh_dynamic()
 
@@ -114,6 +122,9 @@ func _build_shell() -> void:
 # 설정이 바뀔 때마다 이것만 다시 부른다 — 미리보기 자리와 스크롤 내용물만
 # 갈아끼우고 뼈대는 그대로 둔다.
 func _refresh_dynamic() -> void:
+	UIKit.clear_children(_pix_chip_slot)
+	_pix_chip_slot.add_child(UIKit.build_pix_chip(_colors, _pix_balance))
+
 	UIKit.clear_children(_preview_slot)
 	_preview_slot.add_child(_build_preview_card())
 
@@ -164,6 +175,13 @@ func _build_top_bar() -> MarginContainer:
 	var title := UIKit.styled_label("꾸미기", _colors.text_primary, 20)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(title)
+
+	# 상단바는 _build_shell()에서 딱 한 번만 만들어지므로, 잔액이 나중에
+	# 도착하면 이 자리(_pix_chip_slot)의 자식만 갈아끼운다.
+	_pix_chip_slot = HBoxContainer.new()
+	_pix_chip_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_pix_chip_slot)
+	row.add_child(UIKit.spacer(0, 10))
 
 	var shop_button := Button.new()
 	shop_button.text = "상점"
@@ -440,10 +458,15 @@ func _on_owned_items_fetched(items: Array) -> void:
 	_owned_items = items
 	_refresh_dynamic()
 
-func _on_item_purchased(success: bool, item_id: String, already_owned: bool, _balance: int) -> void:
+func _on_balance_fetched(balance: int) -> void:
+	_pix_balance = balance
+	_refresh_dynamic()
+
+func _on_item_purchased(success: bool, item_id: String, already_owned: bool, balance: int) -> void:
 	if not success:
 		UIKit.show_toast(self, _colors, "픽이 부족하거나 구매에 실패했어요.")
 		return
+	_pix_balance = balance
 	if already_owned:
 		# 정상 상황(예: 다른 기기에서 이미 샀거나, 네트워크 재시도) — 굳이
 		# 실패처럼 보이지 않게 조용히 목록만 최신화한다. 이미 갖고 있던

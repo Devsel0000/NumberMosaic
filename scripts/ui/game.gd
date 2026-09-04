@@ -113,6 +113,8 @@ var _grid_home_position := Vector2.ZERO
 # -1이면 아직 안 받아옴(잔액 표시/힌트 버튼 활성화 여부를 섣불리 정하지 않기 위함).
 var _pix_balance: int = -1
 var _hint_buttons: Dictionary = {}  # hint_id -> Button
+# 힌트 트레이 안의 픽 잔액 칩 자리(데일리 퍼즐에서는 트레이 자체가 없어 null).
+var _pix_chip_slot: HBoxContainer
 # 지금 "이 힌트를 쓸 칸을 골라주세요" 상태인 힌트 id, 없으면 "".
 var _pending_hint: String = ""
 # 힌트 대상 칸을 고른 뒤 서버에 픽 차감을 확인받는 동안의 좌표. 이 동안은
@@ -449,12 +451,26 @@ func _build_item_tray() -> MarginContainer:
 	if GameManager.is_daily_puzzle:
 		row.add_child(_build_hint_disabled_notice("데일리 퍼즐에서는\n힌트를 쓸 수 없어요"))
 	else:
+		# 힌트 가격 바로 옆에 지금 가진 픽을 같이 보여준다 — 살 수 있는지
+		# 없는지를 다른 화면까지 가서 확인할 필요가 없게. 잔액이 바뀌면
+		# _refresh_hint_buttons()가 이 자리도 같이 갈아끼운다.
+		_pix_chip_slot = HBoxContainer.new()
+		_pix_chip_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(_pix_chip_slot)
+		_refresh_pix_chip()
+
 		for hint in CustomizePresets.HINTS:
 			var button := _build_hint_button(hint)
 			_hint_buttons[hint["id"]] = button
 			row.add_child(button)
 
 	return margin
+
+func _refresh_pix_chip() -> void:
+	if _pix_chip_slot == null:
+		return
+	UIKit.clear_children(_pix_chip_slot)
+	_pix_chip_slot.add_child(UIKit.build_pix_chip(_colors, _pix_balance, 12))
 
 func _build_hint_disabled_notice(text: String) -> Button:
 	var button := Button.new()
@@ -819,6 +835,7 @@ func _on_hint_button_pressed(hint_id: String) -> void:
 			_show_toast("단서를 보여줄 칸(숫자가 없는 칸)을 선택하세요")
 
 func _refresh_hint_buttons() -> void:
+	_refresh_pix_chip()
 	for hint_id in _hint_buttons:
 		_style_hint_button(_hint_buttons[hint_id], hint_id)
 

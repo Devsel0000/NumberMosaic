@@ -141,14 +141,9 @@ func _build_top_bar() -> MarginContainer:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(title)
 
-	# 잔액을 아직 못 받아왔으면(백엔드 미배포 포함) 자리 자체를 안 보여준다 —
-	# "0픽"이라고 거짓으로 보여주지 않기 위함.
-	if _pix_balance >= 0:
-		var balance_row := HBoxContainer.new()
-		balance_row.add_theme_constant_override("separation", 4)
-		balance_row.add_child(UIKit.styled_label("◆", _colors.accent, 16))
-		balance_row.add_child(UIKit.styled_label(str(_pix_balance), _colors.text_primary, 16))
-		row.add_child(balance_row)
+	# 아직 못 받아왔으면(백엔드 미배포/요청 실패 포함) 숫자 대신 —가 나온다 —
+	# "0픽"이라고 거짓으로 보여주지 않기 위함(UIKit.build_pix_chip 참고).
+	row.add_child(UIKit.build_pix_chip(_colors, _pix_balance, 15))
 
 	return margin
 

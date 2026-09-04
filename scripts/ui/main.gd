@@ -33,12 +33,16 @@ var _nickname_draft: String = ""
 var _daily_loading: bool = false
 # 화면을 통째로 다시 그려도 살아남아야 하는 토스트 전용 레이어.
 var _toast_layer: CanvasLayer
+# 픽 잔액. -1이면 아직 못 받아옴(칩에 숫자 대신 —가 나온다).
+var _pix_balance: int = -1
 
 func _ready() -> void:
 	_toast_layer = CanvasLayer.new()
 	add_child(_toast_layer)
 	LeaderboardClient.daily_fetched.connect(_on_daily_fetched)
 	LeaderboardClient.daily_fetch_failed.connect(_on_daily_fetch_failed)
+	ShopClient.balance_fetched.connect(_on_balance_fetched)
+	ShopClient.fetch_balance(SettingsManager.uid)
 	_refresh()
 
 func _refresh() -> void:
@@ -97,6 +101,8 @@ func _build_header() -> HBoxContainer:
 	var title := UIKit.styled_label("데일리모자이크", _colors.text_primary, 22)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(title)
+
+	row.add_child(UIKit.build_pix_chip(_colors, _pix_balance, 13))
 
 	var leaderboard_button := Button.new()
 	leaderboard_button.text = "리더보드"
@@ -480,6 +486,10 @@ func _on_daily_fetch_failed() -> void:
 	_daily_loading = false
 	_refresh()
 	UIKit.show_toast(_toast_layer, _colors, "오늘의 데일리 퍼즐을 불러오지 못했어요. 네트워크 상태를 확인해주세요.", 2.4)
+
+func _on_balance_fetched(balance: int) -> void:
+	_pix_balance = balance
+	_refresh()
 
 func _on_settings_pressed() -> void:
 	get_tree().change_scene_to_file(SETTINGS_SCENE)
