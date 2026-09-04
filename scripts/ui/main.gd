@@ -110,18 +110,40 @@ func _build_header() -> HBoxContainer:
 
 	return row
 
-# 이미지 에셋이 없어서, 닉네임 첫 글자 + 꾸미기에서 고른 아바타 색을 원형으로
-# 보여준다(이미지 업로드 대신 프리셋만 고르게 해서 서버 부담이 없다).
+# 이미지 에셋이 없어서, 기본은 닉네임 첫 글자 + 꾸미기에서 고른 아바타 색을
+# 원형으로 보여준다(이미지 업로드 대신 프리셋만 고르게 해서 서버 부담이 없다).
+# 픽으로 아바타 아이콘(이모지)을 사서 골랐으면 그 이모지가 첫 글자 대신
+# 나온다 — 둘을 겹쳐 보여주지 않고 하나만.
 func _build_avatar_button(size: int, font_size: int) -> Button:
 	var preset := CustomizePresets.find(CustomizePresets.AVATAR_COLORS, SettingsManager.avatar_color_id)
 	var button := Button.new()
-	button.text = _avatar_initial()
+	button.text = _avatar_display()
 	button.custom_minimum_size = Vector2(size, size)
 	button.focus_mode = Control.FOCUS_NONE
 	UIKit.apply_flat_button(button, Color(preset["color"]), Color(preset["font"]), 999)
 	button.add_theme_font_size_override("font_size", font_size)
+	if _has_avatar_icon():
+		# 이모지는 커스텀 폰트(꾸미기)에 없는 경우가 많아 항상 엔진 기본 폰트로.
+		UIKit.pin_default_font(button)
 	button.pressed.connect(_on_profile_toggled)
 	return button
+
+# id 문자열만 보고 판단하지 않는다 — 손상된 세이브 등으로 존재하지 않는
+# id가 들어있으면 CustomizePresets.find()가 "none"(빈 아이콘)으로 대신 돌려주는데,
+# 그때 "none이 아니니까 아이콘이 있다"고 잘못 판단하면 빈 문자열이 그대로
+# 아바타에 표시돼(닉네임 첫 글자도 아이콘도 아닌 완전히 빈 원) 버린다. 실제로
+# 보여줄 이모지가 있는지로 판단해야 이런 경우에도 첫 글자로 안전하게 되돌아간다.
+func _has_avatar_icon() -> bool:
+	if SettingsManager.avatar_icon_id == "none":
+		return false
+	var preset := CustomizePresets.find(CustomizePresets.AVATAR_ICONS, SettingsManager.avatar_icon_id)
+	return String(preset.get("icon", "")) != ""
+
+func _avatar_display() -> String:
+	if _has_avatar_icon():
+		var icon_preset := CustomizePresets.find(CustomizePresets.AVATAR_ICONS, SettingsManager.avatar_icon_id)
+		return String(icon_preset.get("icon", ""))
+	return _avatar_initial()
 
 func _avatar_initial() -> String:
 	var name := SettingsManager.nickname.strip_edges()
@@ -255,12 +277,15 @@ func _build_profile_modal() -> Button:
 	avatar.add_theme_stylebox_override("panel", UIKit.panel_style(Color(avatar_preset["color"]), 999))
 	var avatar_center := CenterContainer.new()
 	avatar.add_child(avatar_center)
-	avatar_center.add_child(UIKit.styled_label(_avatar_initial(), Color(avatar_preset["font"]), 26))
+	var avatar_label := UIKit.styled_label(_avatar_display(), Color(avatar_preset["font"]), 26)
+	if _has_avatar_icon():
+		UIKit.pin_default_font(avatar_label)
+	avatar_center.add_child(avatar_label)
 	var avatar_wrap := CenterContainer.new()
 	avatar_wrap.add_child(avatar)
 	vbox.add_child(avatar_wrap)
 
-	var avatar_hint := UIKit.styled_label("아바타 색은 꾸미기에서 바꿀 수 있어요", _colors.text_secondary, 10)
+	var avatar_hint := UIKit.styled_label("아바타 색·아이콘은 꾸미기에서 바꿀 수 있어요", _colors.text_secondary, 10)
 	avatar_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(avatar_hint)
 

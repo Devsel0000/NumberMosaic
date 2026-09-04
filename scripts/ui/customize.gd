@@ -36,6 +36,10 @@ const CLUE_OVERLAY := {
 var _colors: Dictionary
 var _saving_skin: bool = false
 var _skin_name_draft: String = ""
+# 픽으로 산 코스메틱(개별 색상/아바타 아이콘) id 목록. 서버(owned_items 테이블)가
+# 유일한 기준이고, 화면 진입 시 매번 새로 받아온다(로컬 캐시 없음 — 다른 기기로
+# 이미 산 걸 이 기기에서도 바로 보여줄 수 있게).
+var _owned_items: Array = []
 
 # 미리보기 자리(스크롤 밖, 고정)와 스크롤 내용물(카테고리들) — 설정이 바뀔 때마다
 # 이 둘의 자식만 갈아끼운다. ScrollContainer 자체나 상단바/탭바는 다시 만들지
@@ -46,6 +50,9 @@ var _content: VBoxContainer
 
 func _ready() -> void:
 	_colors = Palette.current()
+	ShopClient.owned_items_fetched.connect(_on_owned_items_fetched)
+	ShopClient.item_purchased.connect(_on_item_purchased)
+	ShopClient.fetch_owned_items(SettingsManager.uid)
 	_build_shell()
 	_refresh_dynamic()
 
@@ -115,19 +122,27 @@ func _refresh_dynamic() -> void:
 	_content.add_child(_build_saved_skins_section())
 
 	_content.add_child(UIKit.build_swatch_category(
-		_colors, "배경", CustomizePresets.BACKGROUNDS, SettingsManager.board_background_id, _on_background_selected, 48
+		_colors, "배경", CustomizePresets.BACKGROUNDS, SettingsManager.board_background_id, _on_background_selected, 48,
+		_owned_items, _on_swatch_purchase_requested
 	))
 	_content.add_child(UIKit.build_swatch_category(
-		_colors, "채우기색", CustomizePresets.FILL_COLORS, SettingsManager.fill_color_id, _on_fill_selected, 48
+		_colors, "채우기색", CustomizePresets.FILL_COLORS, SettingsManager.fill_color_id, _on_fill_selected, 48,
+		_owned_items, _on_swatch_purchase_requested
 	))
 	_content.add_child(UIKit.build_swatch_category(
-		_colors, "비우기색", CustomizePresets.EMPTY_COLORS, SettingsManager.empty_color_id, _on_empty_selected, 48
+		_colors, "비우기색", CustomizePresets.EMPTY_COLORS, SettingsManager.empty_color_id, _on_empty_selected, 48,
+		_owned_items, _on_swatch_purchase_requested
 	))
 	_content.add_child(UIKit.build_swatch_category(
-		_colors, "글자색", CustomizePresets.FONT_COLORS, SettingsManager.font_color_id, _on_font_color_selected, 44
+		_colors, "글자색", CustomizePresets.FONT_COLORS, SettingsManager.font_color_id, _on_font_color_selected, 44,
+		_owned_items, _on_swatch_purchase_requested
 	))
 	_content.add_child(UIKit.build_swatch_category(
 		_colors, "아바타 색", CustomizePresets.AVATAR_COLORS, SettingsManager.avatar_color_id, _on_avatar_selected, 44
+	))
+	_content.add_child(UIKit.build_icon_category(
+		_colors, "아바타 아이콘", CustomizePresets.AVATAR_ICONS, SettingsManager.avatar_icon_id, _on_avatar_icon_selected,
+		_owned_items, _on_swatch_purchase_requested
 	))
 	_content.add_child(UIKit.build_font_category(
 		_colors, "폰트", CustomizePresets.FONTS, SettingsManager.font_id, _on_font_selected
@@ -408,6 +423,37 @@ func _on_empty_selected(id: String) -> void:
 func _on_avatar_selected(id: String) -> void:
 	SettingsManager.avatar_color_id = id
 	SettingsManager.save_settings()
+	_refresh_dynamic()
+
+func _on_avatar_icon_selected(id: String) -> void:
+	SettingsManager.avatar_icon_id = id
+	SettingsManager.save_settings()
+	_refresh_dynamic()
+
+# 아직 못 산 프리미엄 색상/아이콘 스와치를 탭했을 때. price는 토스트 문구용일
+# 뿐 실제로 서버에 보내지 않는다 — 얼마를 깎을지는 항상 서버(PIX_ITEM_PRICES)
+# 가 정한다.
+func _on_swatch_purchase_requested(item_id: String, _price: int) -> void:
+	ShopClient.purchase_item(item_id)
+
+func _on_owned_items_fetched(items: Array) -> void:
+	_owned_items = items
+	_refresh_dynamic()
+
+func _on_item_purchased(success: bool, item_id: String, already_owned: bool, _balance: int) -> void:
+	if not success:
+		UIKit.show_toast(self, _colors, "픽이 부족하거나 구매에 실패했어요.")
+		return
+	if already_owned:
+		# 정상 상황(예: 다른 기기에서 이미 샀거나, 네트워크 재시도) — 굳이
+		# 실패처럼 보이지 않게 조용히 목록만 최신화한다. 이미 갖고 있던
+		# 거라 자동 적용도 하지 않는다(사용자가 지금 딴 색으로 바꿔놨을
+		# 수도 있는데 되돌리면 안 되므로).
+		pass
+	elif not _owned_items.has(item_id):
+		_owned_items.append(item_id)
+		CustomizePresets.apply_purchased_item(item_id)
+		UIKit.show_toast(self, _colors, "구매했어요!")
 	_refresh_dynamic()
 
 func _on_font_selected(id: String) -> void:

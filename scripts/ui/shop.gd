@@ -3,8 +3,12 @@ extends Control
 # main.gd/settings.gd/customize.gd와 같은 방식(코드로 전체 조립 + 상태 바뀌면
 # 통째로 다시 그림)으로 작성. docs/design/Shop.dc.html 목업 기준.
 #
-# "단품" 탭의 스와치는 결제 없이 바로 적용된다(꾸미기 화면과 똑같은 무료 프리셋을
-# 여기서도 보고 바로 적용할 수 있게 한 것 — 값은 SettingsManager에 그대로 저장).
+# "단품" 탭의 무료 스와치는 결제 없이 바로 적용된다(꾸미기 화면과 똑같은 무료
+# 프리셋을 여기서도 보고 바로 적용할 수 있게 한 것 — 값은 SettingsManager에
+# 그대로 저장). 일부 스와치는 "price"가 있는 프리미엄 항목이라 픽으로 사야
+# 하는데, 이건 실제 결제(Play Billing)와 무관하게 지금 갖고 있는 픽 잔액에서
+# 바로 차감된다(backend/shop/src/index.js의 POST /purchase-item) — "재화구매"
+# 탭에서 산 픽을 실제로 쓸 곳이 여기다.
 # "패키지"/"재화구매" 탭은 실제 결제 백엔드가 없어서, "구매"를 눌러도 결제가
 # 일어나지 않고 준비 중이라는 토스트만 뜬다 — 안 되는 걸 되는 척하지 않기 위함.
 #
@@ -48,6 +52,9 @@ var _pix_balance: int = -1
 # 광고 제거 활성 여부/만료 시각(unix seconds). fetch_entitlements()로 받아온다.
 var _ad_removed: bool = false
 var _ad_removed_until: int = 0
+# 픽으로 산 코스메틱 id 목록 — customize.gd와 같은 이유로 화면 진입 시 매번
+# 새로 받아온다(로컬 캐시 없음).
+var _owned_items: Array = []
 # 토스트 전용 레이어. 이 화면은 상태가 바뀔 때마다 자식을 전부 갈아끼우는데,
 # 토스트를 화면에 직접 붙이면 띄우자마자 그 다시 그리기에 휩쓸려 사라졌다
 # (구매 완료/잔액 갱신 토스트가 사실상 안 보였던 원인). 이 레이어만 남긴다.
@@ -62,10 +69,13 @@ func _ready() -> void:
 	ShopClient.entitlements_fetched.connect(_on_entitlements_fetched)
 	ShopClient.reward_claimed.connect(_on_reward_claimed)
 	ShopClient.purchase_verified.connect(_on_purchase_verified)
+	ShopClient.owned_items_fetched.connect(_on_owned_items_fetched)
+	ShopClient.item_purchased.connect(_on_item_purchased)
 	AdManager.ad_watch_finished.connect(_on_ad_watch_finished)
 	AdManager.ad_watch_failed.connect(_on_ad_watch_failed)
 	ShopClient.fetch_balance(SettingsManager.uid)
 	ShopClient.fetch_entitlements(SettingsManager.uid)
+	ShopClient.fetch_owned_items(SettingsManager.uid)
 	_refresh()
 
 func _refresh() -> void:
@@ -181,13 +191,24 @@ func _build_tab_bar() -> MarginContainer:
 func _build_single_tab() -> VBoxContainer:
 	var vbox := VBoxContainer.new()
 	vbox.add_child(UIKit.build_swatch_category(
-		_colors, "배경", CustomizePresets.BACKGROUNDS, SettingsManager.board_background_id, _on_background_selected, SWATCH_SIZE
+		_colors, "배경", CustomizePresets.BACKGROUNDS, SettingsManager.board_background_id, _on_background_selected, SWATCH_SIZE,
+		_owned_items, _on_swatch_purchase_requested
 	))
 	vbox.add_child(UIKit.build_swatch_category(
-		_colors, "채우기색", CustomizePresets.FILL_COLORS, SettingsManager.fill_color_id, _on_fill_selected, SWATCH_SIZE
+		_colors, "채우기색", CustomizePresets.FILL_COLORS, SettingsManager.fill_color_id, _on_fill_selected, SWATCH_SIZE,
+		_owned_items, _on_swatch_purchase_requested
 	))
 	vbox.add_child(UIKit.build_swatch_category(
-		_colors, "비우기색", CustomizePresets.EMPTY_COLORS, SettingsManager.empty_color_id, _on_empty_selected, SWATCH_SIZE
+		_colors, "비우기색", CustomizePresets.EMPTY_COLORS, SettingsManager.empty_color_id, _on_empty_selected, SWATCH_SIZE,
+		_owned_items, _on_swatch_purchase_requested
+	))
+	vbox.add_child(UIKit.build_swatch_category(
+		_colors, "글자색", CustomizePresets.FONT_COLORS, SettingsManager.font_color_id, _on_font_color_selected, SWATCH_SIZE - 4,
+		_owned_items, _on_swatch_purchase_requested
+	))
+	vbox.add_child(UIKit.build_icon_category(
+		_colors, "아바타 아이콘", CustomizePresets.AVATAR_ICONS, SettingsManager.avatar_icon_id, _on_avatar_icon_selected,
+		_owned_items, _on_swatch_purchase_requested
 	))
 	vbox.add_child(UIKit.build_font_category(
 		_colors, "폰트", CustomizePresets.FONTS, SettingsManager.font_id, _on_font_selected
@@ -396,6 +417,37 @@ func _on_fill_selected(id: String) -> void:
 func _on_empty_selected(id: String) -> void:
 	SettingsManager.empty_color_id = id
 	SettingsManager.save_settings()
+	_refresh()
+
+func _on_font_color_selected(id: String) -> void:
+	SettingsManager.font_color_id = id
+	SettingsManager.save_settings()
+	_refresh()
+
+func _on_avatar_icon_selected(id: String) -> void:
+	SettingsManager.avatar_icon_id = id
+	SettingsManager.save_settings()
+	_refresh()
+
+# 아직 못 산 프리미엄 색상/아이콘 스와치를 탭했을 때. price는 토스트 문구용일
+# 뿐 실제로 서버에 보내지 않는다 — 얼마를 깎을지는 항상 서버(PIX_ITEM_PRICES)
+# 가 정한다.
+func _on_swatch_purchase_requested(item_id: String, _price: int) -> void:
+	ShopClient.purchase_item(item_id)
+
+func _on_owned_items_fetched(items: Array) -> void:
+	_owned_items = items
+	_refresh()
+
+func _on_item_purchased(success: bool, item_id: String, already_owned: bool, balance: int) -> void:
+	if not success:
+		_show_toast("픽이 부족하거나 구매에 실패했어요.")
+		return
+	_pix_balance = balance
+	if not already_owned and not _owned_items.has(item_id):
+		_owned_items.append(item_id)
+		CustomizePresets.apply_purchased_item(item_id)
+		_show_toast("구매했어요!")
 	_refresh()
 
 func _on_font_selected(id: String) -> void:

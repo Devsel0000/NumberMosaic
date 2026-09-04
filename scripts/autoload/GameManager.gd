@@ -216,3 +216,41 @@ func _register_mistake(x: int, y: int) -> void:
 	mistake_made.emit(mistake_count, x, y)
 	if mistake_count >= mistake_limit:
 		game_over.emit(mistake_count)
+
+# ---------- 힌트 (픽으로 구매, ShopClient.spend_pix 성공 후에만 호출됨) ----------
+#
+# 픽 차감은 game.gd가 ShopClient를 통해 서버에 먼저 확인받고, 성공했을 때만
+# 이 함수들을 부른다 — GameManager는 네트워크를 모르고 순수하게 퍼즐 상태만
+# 바꾼다. 항상 정답대로만 채우므로 set_cell_state의 오답 판정(_register_mistake)
+# 이 걸릴 일이 없다 — 실수로 세지 않아도 되는 이유.
+
+# "한 칸 보기" — 선택한 칸 하나를 정답대로 확정한다.
+func hint_reveal_cell(x: int, y: int) -> void:
+	if current_puzzle == null:
+		return
+	_reveal_correct_cell(x, y)
+
+# "단서 하나 보기" — 선택한 클루 칸의 3x3 이웃(자기 자신 포함) 전부를 정답대로
+# 확정한다. 이미 정답대로 확정돼 있던 칸도 다시 덮어쓰지만(멱등) 상관없다.
+func hint_reveal_clue(cx: int, cy: int) -> void:
+	if current_puzzle == null:
+		return
+	var size := current_puzzle.size
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var nx := cx + dx
+			var ny := cy + dy
+			if nx >= 0 and nx < size and ny >= 0 and ny < size:
+				_reveal_correct_cell(nx, ny)
+
+func _reveal_correct_cell(x: int, y: int) -> void:
+	var target_state: CellState = CellState.FILLED if current_puzzle.solution[y][x] else CellState.WHITE
+	set_cell_state(x, y, target_state)
+
+# "단서 추가" — 선택한 칸에 원래 있던(숨겨져 있던) 단서 숫자를 보여준다. 칸
+# 상태를 바꾸는 게 아니라 정보만 더 보여주는 거라 실행취소 대상이 아니다 —
+# 이미 본 숫자를 "취소"할 방법은 없다.
+func hint_add_clue(x: int, y: int) -> void:
+	if current_puzzle == null:
+		return
+	current_puzzle.clues_shown[y][x] = true

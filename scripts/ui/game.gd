@@ -109,6 +109,16 @@ var _pinch_start_midpoint := Vector2.ZERO
 var _pan_start_position := Vector2.ZERO
 var _grid_home_position := Vector2.ZERO
 
+# ---------- 힌트 ----------
+# -1이면 아직 안 받아옴(잔액 표시/힌트 버튼 활성화 여부를 섣불리 정하지 않기 위함).
+var _pix_balance: int = -1
+var _hint_buttons: Dictionary = {}  # hint_id -> Button
+# 지금 "이 힌트를 쓸 칸을 골라주세요" 상태인 힌트 id, 없으면 "".
+var _pending_hint: String = ""
+# 힌트 대상 칸을 고른 뒤 서버에 픽 차감을 확인받는 동안의 좌표. 이 동안은
+# 격자 입력을 전부 막는다(중복 요청 방지 — 자세한 이유는 _on_cell_touched 참고).
+var _hint_target := Vector2i(-1, -1)
+
 func _ready() -> void:
 	_colors = Palette.current()
 	_apply_customization()
@@ -118,6 +128,13 @@ func _ready() -> void:
 	GameManager.game_over.connect(_on_game_over)
 	GameManager.mistake_made.connect(_on_mistake_made)
 	get_viewport().size_changed.connect(_on_viewport_resized)
+
+	# 힌트 버튼 활성화 여부에 쓸 잔액. 데일리 퍼즐은 힌트 자체를 안 보여주므로
+	# (아래 _build_item_tray 참고) 정말로 필요한 건 일반 게임뿐이지만, 어차피
+	# 가벼운 조회라 매번 받아둔다.
+	ShopClient.balance_fetched.connect(_on_pix_balance_fetched)
+	ShopClient.pix_spent.connect(_on_pix_spent)
+	ShopClient.fetch_balance(SettingsManager.uid)
 
 	# 타이머는 판이 준비된 뒤부터 돈다 — 생성을 기다리는 동안 시간이 흐르면
 	# 리더보드 기록이 기기 성능에 따라 달라진다.
@@ -421,45 +438,93 @@ func _build_item_tray() -> MarginContainer:
 	margin.add_theme_constant_override("margin_bottom", 2)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
 	margin.add_child(row)
-	row.add_child(_build_hint_placeholder("한 칸 공개"))
-	row.add_child(_build_hint_placeholder("틀린 곳 확인"))
+
+	_hint_buttons.clear()
+	# 데일리 퍼즐은 힌트를 아예 안 보여준다 — 정답을 픽(실질적으로 결제와
+	# 이어지는 재화)으로 사는 게 가능해지면 "다들 처음 보는 판을 처음부터
+	# 스스로 푼다"는 데일리 리더보드의 전제(dcee7c1의 재도전 정책과 같은 이유)
+	# 가 깨진다. 일반 게임에서는 얼마든지 써도 아무 것도 걸려 있지 않다.
+	if GameManager.is_daily_puzzle:
+		row.add_child(_build_hint_disabled_notice("데일리 퍼즐에서는\n힌트를 쓸 수 없어요"))
+	else:
+		for hint in CustomizePresets.HINTS:
+			var button := _build_hint_button(hint)
+			_hint_buttons[hint["id"]] = button
+			row.add_child(button)
 
 	return margin
 
-func _build_hint_placeholder(title: String) -> Button:
+func _build_hint_disabled_notice(text: String) -> Button:
 	var button := Button.new()
-	button.text = ""
+	button.text = text
 	button.disabled = true
 	button.custom_minimum_size = Vector2(0, 44)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.tooltip_text = "준비 중입니다."
+	button.add_theme_font_size_override("font_size", 11)
+	button.add_theme_color_override("font_disabled_color", _colors.text_secondary)
 	var style := UIKit.panel_style(_colors.bg_base, 14, _colors.grid_line, 1)
 	for key in ["normal", "disabled"]:
 		button.add_theme_stylebox_override(key, style)
+	return button
+
+# 힌트 버튼 하나. 평소엔 이름+가격을, 지금 이 힌트가 "칸을 골라주세요" 상태면
+# 눌린 채로 강조해서 보여준다(같은 버튼을 다시 누르면 취소).
+func _build_hint_button(hint: Dictionary) -> Button:
+	var button := Button.new()
+	button.toggle_mode = true
+	button.custom_minimum_size = Vector2(0, 44)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.focus_mode = Control.FOCUS_NONE
+	button.tooltip_text = hint["desc"]
+	button.pressed.connect(_on_hint_button_pressed.bind(hint["id"]))
 
 	var inner_margin := MarginContainer.new()
 	inner_margin.anchor_right = 1.0
 	inner_margin.anchor_bottom = 1.0
 	inner_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side in ["margin_left", "margin_right"]:
-		inner_margin.add_theme_constant_override(side, 10)
+		inner_margin.add_theme_constant_override(side, 6)
 	button.add_child(inner_margin)
 
 	var vbox := VBoxContainer.new()
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 2)
 	inner_margin.add_child(vbox)
 
-	var title_label := UIKit.styled_label(title, _colors.text_secondary, 12)
+	var title_label := UIKit.styled_label(hint["name"], _colors.text_primary, 11)
 	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(title_label)
-	var sub_label := UIKit.styled_label("준비 중", _colors.text_secondary, 10)
-	sub_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(sub_label)
+	var price_label := UIKit.styled_label("%d픽" % hint["price"], _colors.accent, 10)
+	price_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	price_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(price_label)
 
+	_style_hint_button(button, hint["id"])
 	return button
+
+func _style_hint_button(button: Button, hint_id: String) -> void:
+	var active: bool = _pending_hint == hint_id
+	# 잔액을 아직 못 받아왔으면(-1) 일단 누를 수 있게 둔다 — 서버가 최종 판정을
+	# 하므로 여기서 막는 건 "쓸데없이 눌러서 실패 응답 받는 것"을 미리 막아주는
+	# 정도의 배려일 뿐, 이게 없다고 잔액을 조작할 수 있는 건 아니다.
+	var price: int = 0
+	for hint in CustomizePresets.HINTS:
+		if hint["id"] == hint_id:
+			price = hint["price"]
+			break
+	var affordable: bool = _pix_balance < 0 or _pix_balance >= price
+	button.button_pressed = active
+	button.disabled = _hint_target != Vector2i(-1, -1) or (not affordable and not active)
+	var bg: Color = _colors.accent if active else (_colors.bg_base if affordable else Color(_colors.bg_base, 0.5))
+	var border: Color = _colors.accent if active else _colors.grid_line
+	var style := UIKit.panel_style(bg, 14, border, 1 if not active else 2)
+	for key in ["normal", "pressed", "hover", "hover_pressed", "disabled"]:
+		button.add_theme_stylebox_override(key, style)
 
 func _build_memo_row() -> Control:
 	# 바깥(마진/센터 영역)은 투명하게 두고, 스와치들을 감싼 둥근 알약 박스에만
@@ -683,6 +748,15 @@ func _apply_cell_look(button: Button, style: StyleBoxFlat, font_color: Color) ->
 		button.add_theme_color_override(font_key, font_color)
 
 func _on_cell_touched(x: int, y: int) -> void:
+	# 힌트 대상 칸을 고르고 서버 확인을 기다리는 동안은 입력을 전부 막는다 —
+	# 안 막으면 응답이 오기 전에 같은 칸(또는 다른 칸)을 또 눌러서 요청이
+	# 겹칠 수 있다. 응답은 보통 1초 안에 오므로 체감상 크게 안 걸린다.
+	if _hint_target != Vector2i(-1, -1):
+		return
+	if _pending_hint != "":
+		_handle_hint_target(x, y)
+		return
+
 	var target_state: GameManager.CellState
 	var target_memo_color := -1
 	match current_tool:
@@ -716,6 +790,110 @@ func _on_undo_pressed() -> void:
 		return
 	_refresh_neighborhood(cell.x, cell.y)
 	_update_top_bar()
+	if not _finished:
+		SaveManager.save_current_game()
+
+# ---------- 힌트 ----------
+
+func _on_hint_button_pressed(hint_id: String) -> void:
+	if _hint_target != Vector2i(-1, -1):
+		return
+	if _pending_hint == hint_id:
+		# 같은 버튼을 다시 누르면 취소.
+		_pending_hint = ""
+		_refresh_hint_buttons()
+		return
+	var hint: Dictionary = CustomizePresets.find(CustomizePresets.HINTS, hint_id)
+	if _pix_balance >= 0 and _pix_balance < int(hint["price"]):
+		_show_toast("픽이 부족해요 (%d픽 필요)" % int(hint["price"]))
+		_refresh_hint_buttons()  # toggle_mode 버튼이라 눌린 채로 남는 걸 되돌림
+		return
+	_pending_hint = hint_id
+	_refresh_hint_buttons()
+	match hint_id:
+		"hint_reveal_cell":
+			_show_toast("정답을 확인할 칸을 선택하세요")
+		"hint_reveal_clue":
+			_show_toast("이웃을 채울 단서(숫자가 보이는 칸)를 선택하세요")
+		"hint_add_clue":
+			_show_toast("단서를 보여줄 칸(숫자가 없는 칸)을 선택하세요")
+
+func _refresh_hint_buttons() -> void:
+	for hint_id in _hint_buttons:
+		_style_hint_button(_hint_buttons[hint_id], hint_id)
+
+# 힌트 타겟팅 모드에서 칸을 골랐을 때. 대상이 이 힌트에 맞지 않으면(이미
+# 확정된 칸에 "한 칸 보기"를 쓰려는 등) 픽을 쓰지 않고 안내만 한다 — 서버에
+# 물어보나 마나 뻔한 실패라 굳이 네트워크를 타지 않는다.
+func _handle_hint_target(x: int, y: int) -> void:
+	var puzzle := GameManager.current_puzzle
+	var hint_id := _pending_hint
+
+	match hint_id:
+		"hint_reveal_cell":
+			var already_correct: bool = puzzle.is_cell_correct(x, y) and puzzle.cell_states[y][x] != GameManager.CellState.EMPTY and puzzle.cell_states[y][x] != GameManager.CellState.MARKED
+			if already_correct:
+				_show_toast("이미 확정된 칸이에요")
+				return
+		"hint_reveal_clue":
+			if not puzzle.clues_shown[y][x]:
+				_show_toast("숫자가 보이는 단서 칸을 선택하세요")
+				return
+		"hint_add_clue":
+			if puzzle.clues_shown[y][x]:
+				_show_toast("이미 보이는 단서예요")
+				return
+		_:
+			return
+
+	_pending_hint = ""
+	_hint_target = Vector2i(x, y)
+	_refresh_hint_buttons()
+	ShopClient.spend_pix(hint_id)
+
+func _on_pix_balance_fetched(balance: int) -> void:
+	_pix_balance = balance
+	_refresh_hint_buttons()
+
+func _on_pix_spent(success: bool, hint_reason: String, _already_spent: bool, balance: int, error_code: String) -> void:
+	# 이 화면에서 보낸 요청이 아닐 수도 있으니(다른 화면이 동시에 픽을 쓸 일은
+	# 지금 구조상 없지만 방어적으로) 대상 좌표가 없으면 무시한다.
+	if _hint_target == Vector2i(-1, -1):
+		return
+	var target := _hint_target
+	_hint_target = Vector2i(-1, -1)
+
+	if not success:
+		if error_code == "insufficient_balance":
+			_show_toast("픽이 부족해요")
+		else:
+			_show_toast("힌트를 쓰지 못했어요. 잠시 후 다시 시도해주세요.")
+		_refresh_hint_buttons()
+		return
+
+	_pix_balance = balance
+	match hint_reason:
+		"hint_reveal_cell":
+			GameManager.hint_reveal_cell(target.x, target.y)
+			_refresh_neighborhood(target.x, target.y)
+		"hint_reveal_clue":
+			GameManager.hint_reveal_clue(target.x, target.y)
+			# 9칸(target의 3x3)이 한꺼번에 바뀌므로, target 하나의 3x3만
+			# 새로고치면 그 바깥쪽(각 칸에서 한 칸씩 더 떨어진 클루)의 모순/
+			# 완료 표시가 갱신 안 될 수 있다 — 바뀐 9칸 각각의 3x3을 전부 돈다.
+			var puzzle := GameManager.current_puzzle
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var nx := target.x + dx
+					var ny := target.y + dy
+					if nx >= 0 and nx < puzzle.size and ny >= 0 and ny < puzzle.size:
+						_refresh_neighborhood(nx, ny)
+		"hint_add_clue":
+			GameManager.hint_add_clue(target.x, target.y)
+			_refresh_cell(target.x, target.y)
+
+	_update_top_bar()
+	_refresh_hint_buttons()
 	if not _finished:
 		SaveManager.save_current_game()
 
@@ -793,6 +971,11 @@ func _flash_wrong_cell(x: int, y: int) -> void:
 		_refresh_cell(x, y)
 
 func _on_back_pressed() -> void:
+	# 힌트 픽 차감 확인을 기다리는 동안 나가면, 서버는 이미 차감했는데 그
+	# 결과(칸 공개)를 반영할 화면이 사라져서 픽만 날아가 버린다. 응답은
+	# 보통 1초 안에 오므로 잠깐만 막는다.
+	if _hint_target != Vector2i(-1, -1):
+		return
 	# 진행 상황은 매 턴 자동저장되므로 확인 없이 바로 메인으로 나간다.
 	get_tree().change_scene_to_file(MAIN_SCENE)
 

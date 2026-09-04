@@ -121,9 +121,32 @@ static func spacer(min_height: float = 0.0, min_width: float = 0.0) -> Control:
 	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL if min_width == 0.0 else 0
 	return control
 
+# 아직 못 산 프리미엄 스와치 위에 얹는 반투명 막 + 자물쇠. 스와치/아이콘
+# 카테고리 둘 다에서 재사용한다.
+static func _add_lock_overlay(button: Button) -> void:
+	var lock_overlay := PanelContainer.new()
+	lock_overlay.anchor_right = 1.0
+	lock_overlay.anchor_bottom = 1.0
+	lock_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lock_overlay.add_theme_stylebox_override("panel", panel_style(Color(0, 0, 0, 0.45), 999))
+	var lock_center := CenterContainer.new()
+	lock_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lock_overlay.add_child(lock_center)
+	var lock_label := styled_label("🔒", Color(1, 1, 1, 0.9), 13)
+	lock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pin_default_font(lock_label)
+	lock_center.add_child(lock_label)
+	button.add_child(lock_overlay)
+
 # 상점/꾸미기 화면이 같이 쓰는 "카테고리 이름 + 가로 스크롤 스와치 + 구분선" 한
-# 묶음. on_select(preset_id: String)는 스와치를 탭했을 때 호출된다.
-static func build_swatch_category(colors: Dictionary, title: String, presets: Array, current_id: String, on_select: Callable, swatch_size: int = 44) -> VBoxContainer:
+# 묶음. on_select(preset_id: String)는 무료 스와치(또는 이미 산 프리미엄
+# 스와치)를 탭했을 때, on_purchase(preset_id: String, price: int)는 아직 못 산
+# 프리미엄 스와치를 탭했을 때 호출된다 — 값을 안 넘기면(price 필드가 없거나 0)
+# 전부 무료 취급이라 예전 호출부(꾸미기 이전 화면들)도 그대로 동작한다.
+static func build_swatch_category(
+	colors: Dictionary, title: String, presets: Array, current_id: String, on_select: Callable,
+	swatch_size: int = 44, owned_items: Array = [], on_purchase: Callable = Callable()
+) -> VBoxContainer:
 	var block := VBoxContainer.new()
 	block.add_theme_constant_override("separation", 10)
 
@@ -138,13 +161,78 @@ static func build_swatch_category(colors: Dictionary, title: String, presets: Ar
 	row.add_theme_constant_override("separation", 10)
 	scroll.add_child(row)
 	for preset in presets:
+		var price: int = preset.get("price", 0)
+		var locked: bool = price > 0 and not owned_items.has(preset["id"])
+
 		var button := Button.new()
 		button.custom_minimum_size = Vector2(swatch_size, swatch_size)
 		button.focus_mode = Control.FOCUS_NONE
-		button.tooltip_text = preset["name"]
 		var selected: bool = preset["id"] == current_id
 		apply_flat_button(button, Color(preset["color"]), Color(0, 0, 0, 0), 999, colors.accent if selected else colors.grid_line, 2 if selected else 1)
-		button.pressed.connect(on_select.bind(preset["id"]))
+
+		if locked:
+			# 스와치 색 자체는 그대로 보여준다(어떤 색인지는 미리 알아야 사고
+			# 싶은지 판단할 수 있으니) — 그 위에 자물쇠만 얹어서 "아직 못 씀"을
+			# 표시하고, 탭하면 선택이 아니라 구매를 시도한다.
+			button.tooltip_text = "%s — %d픽으로 구매" % [preset["name"], price]
+			_add_lock_overlay(button)
+			if on_purchase.is_valid():
+				button.pressed.connect(on_purchase.bind(preset["id"], price))
+		else:
+			button.tooltip_text = preset["name"]
+			button.pressed.connect(on_select.bind(preset["id"]))
+
+		row.add_child(button)
+
+	var divider := ColorRect.new()
+	divider.color = colors.grid_line
+	divider.custom_minimum_size = Vector2(0, 1)
+	block.add_child(divider)
+	block.add_child(spacer(14))
+	return block
+
+# build_swatch_category와 같은 뼈대인데, 스와치가 색 원이 아니라 글자/이모지
+# 하나가 보이는 버전(아바타 아이콘 선택용). preset은 "icon"(이모지 문자, 빈
+# 문자열이면 이름 첫 글자로 대체) 필드를 쓴다.
+static func build_icon_category(
+	colors: Dictionary, title: String, presets: Array, current_id: String, on_select: Callable,
+	owned_items: Array = [], on_purchase: Callable = Callable()
+) -> VBoxContainer:
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation", 10)
+	block.add_child(styled_label(title, colors.text_primary, 14))
+
+	var scroll := ScrollContainer.new()
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 52)
+	block.add_child(scroll)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	scroll.add_child(row)
+	for preset in presets:
+		var price: int = preset.get("price", 0)
+		var locked: bool = price > 0 and not owned_items.has(preset["id"])
+		var selected: bool = preset["id"] == current_id
+
+		var button := Button.new()
+		var icon_text: String = preset.get("icon", "")
+		button.text = icon_text if icon_text != "" else String(preset["name"]).substr(0, 1)
+		button.custom_minimum_size = Vector2(48, 48)
+		button.focus_mode = Control.FOCUS_NONE
+		# 이모지는 커스텀 폰트(꾸미기)에 없는 경우가 많아 항상 엔진 기본 폰트로.
+		pin_default_font(button)
+		apply_flat_button(button, colors.bg_surface, colors.text_primary, 14, colors.accent if selected else colors.grid_line, 2 if selected else 1)
+
+		if locked:
+			button.tooltip_text = "%s — %d픽으로 구매" % [preset["name"], price]
+			_add_lock_overlay(button)
+			if on_purchase.is_valid():
+				button.pressed.connect(on_purchase.bind(preset["id"], price))
+		else:
+			button.tooltip_text = preset["name"]
+			button.pressed.connect(on_select.bind(preset["id"]))
+
 		row.add_child(button)
 
 	var divider := ColorRect.new()

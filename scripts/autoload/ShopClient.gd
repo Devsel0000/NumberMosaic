@@ -8,6 +8,16 @@ signal entitlements_fetched(result: Dictionary)
 signal reward_claimed(pix_granted: int, balance: int)
 signal purchase_verified(success: bool, balance: int)
 signal request_failed
+# 픽으로 코스메틱(개별 색상/아바타 아이콘)을 산 결과. already_owned가 true면
+# 이미 갖고 있던 것 — 재차감 없이 그대로 왔다는 뜻.
+signal item_purchased(success: bool, item_id: String, already_owned: bool, balance: int)
+signal owned_items_fetched(items: Array)
+# 힌트 등 반복 소비 결과. hint_reason은 요청할 때 넘긴 값 그대로 돌아온다
+# (여러 힌트를 거의 동시에 눌렀을 때 어느 응답이 어느 요청 것인지 구분하기
+# 위함). already_spent가 true면 같은 요청이 네트워크 재시도로 이미 한 번
+# 처리됐다는 뜻(힌트를 두 번 쓴 게 아니라 직전 요청이 실은 성공했었다는 것).
+# success가 false면 error_code에 원인이 담긴다(대개 "insufficient_balance").
+signal pix_spent(success: bool, hint_reason: String, already_spent: bool, balance: int, error_code: String)
 
 const BASE_URL := "https://mosaic-shop.chzzkdevsel.workers.dev"
 const TIMEOUT_SECONDS := 8.0
@@ -149,4 +159,66 @@ func verify_purchase(sku: String, purchase_token: String) -> void:
 			purchase_verified.emit(true, int(data.get("balance", 0)))
 		else:
 			purchase_verified.emit(false, 0)
+	)
+
+# 픽으로 코스메틱(개별 색상/아바타 아이콘)을 산다 — 실제 결제(Play Billing)
+# 없이 이미 갖고 있는 픽 잔액에서 차감. 가격은 서버(backend/shop/src/index.js의
+# PIX_ITEM_PRICES)가 정하고 여기선 안 보낸다 — 클라이언트가 가격을 실어
+# 보내봐야 서버가 무시하므로 아예 헷갈릴 여지를 없앤다.
+func purchase_item(item_id: String) -> void:
+	if not is_configured():
+		item_purchased.emit(false, item_id, false, 0)
+		return
+	var body := {"uid": SettingsManager.uid, "item_id": item_id}
+	_send_post("/purchase-item", body, func(result, code, _headers, resp_body):
+		if result != HTTPRequest.RESULT_SUCCESS:
+			item_purchased.emit(false, item_id, false, 0)
+			return
+		var data = _parse_json(resp_body)
+		if typeof(data) != TYPE_DICTIONARY:
+			item_purchased.emit(false, item_id, false, 0)
+			return
+		if data.get("ok", false):
+			item_purchased.emit(true, item_id, bool(data.get("already_owned", false)), int(data.get("balance", 0)))
+		else:
+			item_purchased.emit(false, item_id, false, int(data.get("balance", 0)))
+	)
+
+func fetch_owned_items(uid: String) -> void:
+	if not is_configured():
+		return
+	_send_get("/owned-items?uid=%s" % uid.uri_encode(), func(result, code, _headers, body):
+		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+			request_failed.emit()
+			return
+		var data = _parse_json(body)
+		if typeof(data) == TYPE_DICTIONARY and data.has("items"):
+			owned_items_fetched.emit(data["items"])
+		else:
+			request_failed.emit()
+	)
+
+# 게임 내 힌트 등 반복 소비되는 픽 지출. hint_reason은 backend/shop의
+# HINT_PRICES 키("hint_reveal_cell"/"hint_reveal_clue"/"hint_add_clue")와
+# 맞아야 한다. 요청마다 새 nonce를 만들어서, 네트워크 타임아웃 후 클라이언트가
+# 재시도해도 서버가 두 번 차감하지 않게 한다(같은 힌트를 의도적으로 또 사는
+# 것과는 다른 문제 — 그건 매번 새 nonce라 정상적으로 다시 차감된다).
+func spend_pix(hint_reason: String) -> void:
+	if not is_configured():
+		pix_spent.emit(false, hint_reason, false, 0, "not_configured")
+		return
+	var nonce := str(Time.get_unix_time_from_system()) + "-" + str(randi())
+	var body := {"uid": SettingsManager.uid, "reason": hint_reason, "nonce": nonce}
+	_send_post("/spend-pix", body, func(result, code, _headers, resp_body):
+		if result != HTTPRequest.RESULT_SUCCESS:
+			pix_spent.emit(false, hint_reason, false, 0, "network_error")
+			return
+		var data = _parse_json(resp_body)
+		if typeof(data) != TYPE_DICTIONARY:
+			pix_spent.emit(false, hint_reason, false, 0, "network_error")
+			return
+		if data.get("ok", false):
+			pix_spent.emit(true, hint_reason, bool(data.get("already_spent", false)), int(data.get("balance", 0)), "")
+		else:
+			pix_spent.emit(false, hint_reason, false, int(data.get("balance", 0)), String(data.get("error", "unknown")))
 	)

@@ -42,6 +42,9 @@ var saved_skins: Array = []
 # 지금은 이게 사실상 유일한 "내 계정" 식별자).
 var nickname: String = "플레이어"
 var avatar_color_id: String = "sand"
+# CustomizePresets.AVATAR_ICONS의 id. "none"(기본)이면 아바타에 닉네임 첫
+# 글자를 보여주고, 그 외를 픽으로 사서 고르면 그 글자 대신 이모지가 표시된다.
+var avatar_icon_id: String = "none"
 var uid: String = ""
 
 func _ready() -> void:
@@ -183,6 +186,7 @@ func save_settings() -> void:
 	config.set_value("customize", "saved_skins", saved_skins)
 	config.set_value("profile", "nickname", nickname)
 	config.set_value("profile", "avatar_color_id", avatar_color_id)
+	config.set_value("profile", "avatar_icon_id", avatar_icon_id)
 	config.set_value("profile", "uid", uid)
 	config.save(SETTINGS_PATH)
 
@@ -204,4 +208,5 @@ func load_settings() -> void:
 	saved_skins = config.get_value("customize", "saved_skins", saved_skins)
 	nickname = config.get_value("profile", "nickname", nickname)
 	avatar_color_id = config.get_value("profile", "avatar_color_id", avatar_color_id)
+	avatar_icon_id = config.get_value("profile", "avatar_icon_id", avatar_icon_id)
 	uid = config.get_value("profile", "uid", uid)
