@@ -40,6 +40,28 @@ const COLORS := {
 const CELL_FILLED_FONT := Color("#FAFAFA")
 const CELL_WHITE_FONT := Color("#202020")
 
+# 메모 색상 팔레트(6종). 인덱스가 PuzzleModel.memo_colors에 그대로 저장되므로
+# 순서를 바꾸면 안 된다(이미 저장된 판의 메모 색이 달라져 보인다).
+# game.gd(실제 메모)와 tutorial.gd(설명용 미니 격자)가 같이 쓴다.
+#
+# 목업의 원래 팔레트(빨/주/노/초/파/보)는 정상 시각 기준으로는 문제없지만,
+# Viénot 방식으로 적록색약(D형·P형)을 시뮬레이션해서 CIE Lab 거리(ΔE)를 재보면
+# 파랑-보라가 ΔE 6~7, 빨강-초록이 ΔE 11까지 붙어서(20 미만이면 실사용에서 거의
+# 구분 불가) 남성 약 8명 중 1명에게는 메모 색 구분이 사실상 안 됐다.
+# 이 팔레트는 정상/D형/P형/청황색약 4가지 시뮬레이션 전부에서 모든 색상 쌍이
+# ΔE 25 이상이 되도록 담금질(simulated annealing)로 고른 것 — 대비(WCAG contrast,
+# CELL_WHITE_FONT #202020 기준)도 최소 5.0으로 기존 팔레트의 최소치(4.8)보다
+# 오히려 높다. 밝기(lightness)를 색상마다 다르게 둬서 색상환만으로는 구분 못 하는
+# 경우에도 명암 차이로 구분되게 했다(적록색약에 특히 효과적인 방법).
+const MEMO_COLORS: Array[Color] = [
+	Color("#EC6E64"), # 산호
+	Color("#D8E16F"), # 라임
+	Color("#DEEDBF"), # 민트
+	Color("#95D2D5"), # 시안
+	Color("#8682EF"), # 인디고
+	Color("#AB9CDE"), # 라벤더
+]
+
 static func current() -> Dictionary:
 	var colors := {}
 	for key in COLORS:

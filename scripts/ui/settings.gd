@@ -8,6 +8,7 @@ extends Control
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
+const TUTORIAL_SCENE := "res://scenes/Tutorial.tscn"
 
 signal _confirm_resolved(result: bool)
 
@@ -65,6 +66,8 @@ func _build_ui() -> void:
 		SettingsManager.challenge_mode_default,
 		_on_challenge_toggle_pressed
 	))
+	# 튜토리얼은 첫 실행 때 한 번만 뜨고 끝이라, 다시 보고 싶어도 방법이 없었다.
+	content.add_child(_build_action_row("게임 방법 다시 보기", "단서 읽는 법과 도구 사용법을 다시 봅니다.", "보기", _on_tutorial_pressed))
 
 	# 뒤로가기 버튼 대신, 다른 화면과 같은 하단 탭바를 둔다(항상 떠 있는 내비게이션).
 	root.add_child(UIKit.build_bottom_tab_bar(_colors, "settings", _on_customize_pressed, _on_back_pressed, Callable()))
@@ -169,6 +172,41 @@ func _build_toggle_row(title: String, desc: String, value: bool, callback: Calla
 
 	return panel
 
+# _build_toggle_row와 같은 카드 모양인데, 오른쪽이 켜짐/꺼짐 토글이 아니라
+# 한 번 누르는 동작 버튼인 버전.
+func _build_action_row(title: String, desc: String, button_text: String, callback: Callable) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 16))
+
+	var inner_margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		inner_margin.add_theme_constant_override(side, 16)
+	panel.add_child(inner_margin)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	inner_margin.add_child(row)
+
+	var text_vbox := VBoxContainer.new()
+	text_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_vbox.add_theme_constant_override("separation", 4)
+	row.add_child(text_vbox)
+	text_vbox.add_child(UIKit.styled_label(title, _colors.text_primary, 13))
+	var desc_label := UIKit.styled_label(desc, _colors.text_secondary, 11)
+	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_label.custom_minimum_size = Vector2(200, 0)
+	text_vbox.add_child(desc_label)
+
+	var action_button := Button.new()
+	action_button.text = button_text
+	action_button.custom_minimum_size = Vector2(58, 32)
+	action_button.focus_mode = Control.FOCUS_NONE
+	UIKit.apply_flat_button(action_button, _colors.bg_base, _colors.text_primary, 999, _colors.grid_line, 1)
+	action_button.pressed.connect(callback)
+	row.add_child(action_button)
+
+	return panel
+
 # 화면 중앙에 반투명 오버레이 + 확인/취소 패널을 띄우고, 사용자가 고를 때까지
 # 기다린다. ConfirmationDialog 내장 팝업 대신 직접 만든 이유: 여기서는
 # Godot 에디터로 렌더링을 확인할 수 없어서, 이미 검증된 패턴(Button +
@@ -244,6 +282,12 @@ func _confirm_twice(message_1: String, message_2: String) -> bool:
 # 이 화면을 벗어나기 전에 밀린 슬라이더 저장을 확실히 디스크에 쓴다.
 func _exit_tree() -> void:
 	SettingsManager.flush_pending_save()
+
+# 튜토리얼을 다시 본다. tutorial_completed는 그대로 둔다 — 다시 보기로 들어온
+# 거라 끝까지 넘기면 어차피 다시 true로 저장되고, 중간에 나가도 다음 실행 때
+# 튜토리얼이 또 뜨면 안 되기 때문.
+func _on_tutorial_pressed() -> void:
+	get_tree().change_scene_to_file(TUTORIAL_SCENE)
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
