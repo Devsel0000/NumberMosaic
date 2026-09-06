@@ -8,9 +8,15 @@ signal entitlements_fetched(result: Dictionary)
 signal reward_claimed(pix_granted: int, balance: int)
 signal purchase_verified(success: bool, balance: int)
 signal request_failed
-# 픽으로 코스메틱(개별 색상/아바타 아이콘)을 산 결과. already_owned가 true면
+# 픽으로 코스메틱(개별 색상/아바타 아이콘/테마)을 산 결과. already_owned가 true면
 # 이미 갖고 있던 것 — 재차감 없이 그대로 왔다는 뜻.
-signal item_purchased(success: bool, item_id: String, already_owned: bool, balance: int)
+#
+# success가 false면 error_code에 원인이 담긴다("insufficient_balance" /
+# "unknown_item" / "purchase_failed", 통신 자체가 실패하면 "network").
+# 예전엔 이 값을 버려서 화면이 잔액 부족과 통신 실패를 구분하지 못했고, "픽이
+# 부족하거나 구매에 실패했어요"라는 한 문장만 띄웠다 — 사용자는 다시 시도해야
+# 할지 픽을 충전해야 할지 알 수 없었다.
+signal item_purchased(success: bool, item_id: String, already_owned: bool, balance: int, error_code: String)
 signal owned_items_fetched(items: Array)
 # 힌트 등 반복 소비 결과. hint_reason은 요청할 때 넘긴 값 그대로 돌아온다
 # (여러 힌트를 거의 동시에 눌렀을 때 어느 응답이 어느 요청 것인지 구분하기
@@ -167,21 +173,23 @@ func verify_purchase(sku: String, purchase_token: String) -> void:
 # 보내봐야 서버가 무시하므로 아예 헷갈릴 여지를 없앤다.
 func purchase_item(item_id: String) -> void:
 	if not is_configured():
-		item_purchased.emit(false, item_id, false, 0)
+		item_purchased.emit(false, item_id, false, -1, "network")
 		return
 	var body := {"uid": SettingsManager.uid, "item_id": item_id}
-	_send_post("/purchase-item", body, func(result, code, _headers, resp_body):
+	_send_post("/purchase-item", body, func(result, _code, _headers, resp_body):
 		if result != HTTPRequest.RESULT_SUCCESS:
-			item_purchased.emit(false, item_id, false, 0)
+			item_purchased.emit(false, item_id, false, -1, "network")
 			return
 		var data = _parse_json(resp_body)
 		if typeof(data) != TYPE_DICTIONARY:
-			item_purchased.emit(false, item_id, false, 0)
+			item_purchased.emit(false, item_id, false, -1, "network")
 			return
 		if data.get("ok", false):
-			item_purchased.emit(true, item_id, bool(data.get("already_owned", false)), int(data.get("balance", 0)))
+			item_purchased.emit(true, item_id, bool(data.get("already_owned", false)), int(data.get("balance", 0)), "")
 		else:
-			item_purchased.emit(false, item_id, false, int(data.get("balance", 0)))
+			# 실패 응답엔 balance가 없다. 0으로 흘려보내면 화면이 "픽 0개"라고
+			# 거짓으로 표시하므로(이 프로젝트 기조상 안 됨) -1("아직 모름")로 둔다.
+			item_purchased.emit(false, item_id, false, -1, String(data.get("error", "purchase_failed")))
 	)
 
 func fetch_owned_items(uid: String) -> void:

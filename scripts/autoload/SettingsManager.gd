@@ -6,6 +6,20 @@ const MAX_GRID_SIZE := 20
 
 enum Difficulty { EASY, NORMAL, HARD, CUSTOM }
 
+# 난이도 표시 이름. 예전엔 game.gd/game_over.gd/puzzle_complete.gd/leaderboard.gd가
+# 각자 똑같은 딕셔너리를 들고 있었는데(4벌 중복), 난이도 enum을 소유한 여기 하나만
+# 두는 게 맞다 — 이름을 바꿀 때 한 곳만 고치면 된다. main.gd는 설명 문구까지
+# 필요해서 DIFFICULTY_INFO를 따로 두되 이름은 이 표를 참조한다.
+const DIFFICULTY_LABELS := {
+	Difficulty.EASY: "쉬움",
+	Difficulty.NORMAL: "보통",
+	Difficulty.HARD: "어려움",
+	Difficulty.CUSTOM: "커스텀",
+}
+
+static func difficulty_label(difficulty: Difficulty) -> String:
+	return DIFFICULTY_LABELS.get(difficulty, "?")
+
 # CUSTOM은 없음 — grid_size/clue_reveal_ratio를 사용자가 직접 조절한다.
 const PRESETS := {
 	Difficulty.EASY: {"grid_size": 8, "clue_reveal_ratio": 0.85},
@@ -32,6 +46,21 @@ var empty_color_id: String = "basic_white"
 var font_color_id: String = "auto"
 var font_id: String = "default"
 var bgm_id: String = "none"
+
+# ---------- 소리 / 촉각 / 알림 ----------
+#
+# 볼륨은 0.0~1.0 선형값으로 저장하고, 재생 직전에 linear_to_db()로 바꾼다
+# (MusicManager/SfxManager 참고). 0이면 음소거.
+var bgm_volume: float = 0.7
+var sfx_volume: float = 0.8
+# 실수했을 때 등 짧은 진동. 기기에 진동 모터가 없으면 켜져 있어도 아무 일 없다.
+var vibration_enabled: bool = true
+# 알림 수신 동의. **지금은 이 값을 저장만 하고 실제로 알림을 보내지 않는다** —
+# 푸시 발송 인프라도, 안드로이드 13+의 POST_NOTIFICATIONS 권한 요청도 아직 없다
+# (플러그인 필요). 폰트/BGM 프리셋과 같은 태도로, 준비되면 이 값을 그대로 쓰면
+# 되도록 자리만 만들어 둔 것이다. 화면 문구도 "받겠다"가 아니라 "준비 중"임을
+# 밝히고 있으니 같이 유지할 것.
+var notifications_enabled: bool = false
 
 # 저장된 스킨 프리셋 목록. 각 항목은
 # {"name": String, "board_background_id"/"fill_color_id"/"empty_color_id": String}.
@@ -183,6 +212,10 @@ func save_settings() -> void:
 	config.set_value("customize", "font_color_id", font_color_id)
 	config.set_value("customize", "font_id", font_id)
 	config.set_value("customize", "bgm_id", bgm_id)
+	config.set_value("audio", "bgm_volume", bgm_volume)
+	config.set_value("audio", "sfx_volume", sfx_volume)
+	config.set_value("audio", "vibration_enabled", vibration_enabled)
+	config.set_value("audio", "notifications_enabled", notifications_enabled)
 	config.set_value("customize", "saved_skins", saved_skins)
 	config.set_value("profile", "nickname", nickname)
 	config.set_value("profile", "avatar_color_id", avatar_color_id)
@@ -205,6 +238,10 @@ func load_settings() -> void:
 	font_color_id = config.get_value("customize", "font_color_id", font_color_id)
 	font_id = config.get_value("customize", "font_id", font_id)
 	bgm_id = config.get_value("customize", "bgm_id", bgm_id)
+	bgm_volume = clampf(config.get_value("audio", "bgm_volume", bgm_volume), 0.0, 1.0)
+	sfx_volume = clampf(config.get_value("audio", "sfx_volume", sfx_volume), 0.0, 1.0)
+	vibration_enabled = config.get_value("audio", "vibration_enabled", vibration_enabled)
+	notifications_enabled = config.get_value("audio", "notifications_enabled", notifications_enabled)
 	saved_skins = config.get_value("customize", "saved_skins", saved_skins)
 	nickname = config.get_value("profile", "nickname", nickname)
 	avatar_color_id = config.get_value("profile", "avatar_color_id", avatar_color_id)

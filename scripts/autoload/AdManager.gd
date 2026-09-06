@@ -29,6 +29,10 @@ var _native: Object = null
 
 func _ready() -> void:
 	_load_ad_count()
+	# 광고 제거 이용권 상태를 받아온다. ShopClient는 오토로드 순서상 이 매니저보다
+	# 먼저 올라오므로(project.godot 참고) 여기서 바로 불러도 된다.
+	ShopClient.entitlements_fetched.connect(_on_entitlements_fetched)
+	ShopClient.fetch_entitlements(SettingsManager.uid)
 	if Engine.has_singleton(NATIVE_SINGLETON_NAME):
 		_native = Engine.get_singleton(NATIVE_SINGLETON_NAME)
 		# TODO: 플러그인 설치 후 이 아래에 실제 초기화/시그널 연결을 채운다.
@@ -45,11 +49,18 @@ func show_rewarded_ad() -> void:
 
 # ---------- 전면광고 페이싱 (pricing.xlsx의 "adcount") ----------
 #
-# 여러 행동이 이 카운트를 쌓고(난이도별 플레이, 상점 광고시청으로 픽 획득 클릭
-# 등), 30 이상이 되면 전면광고를 한 번 띄운 뒤 30을 뺀다. 전면광고가 너무 자주
-# 뜨지 않게 하는 순수 페이싱 장치라, 서버 검증 없이 로컬(user://ad_pacing.cfg)
-# 에만 둬도 된다 — 조작해봤자 자기 자신이 광고를 더/덜 보는 정도라 픽처럼
-# 실제 재화가 걸린 문제가 아니다.
+# "게임을 플레이했다"는 행동이 이 카운트를 쌓고(난이도별 플레이), 30 이상이
+# 되면 전면광고를 한 번 띄운 뒤 30을 뺀다. 전면광고가 너무 자주 뜨지 않게 하는
+# 순수 페이싱 장치라, 서버 검증 없이 로컬(user://ad_pacing.cfg)에만 둬도 된다 —
+# 조작해봤자 자기 자신이 광고를 더/덜 보는 정도라 픽처럼 실제 재화가 걸린
+# 문제가 아니다.
+#
+# **보상형 광고 버튼(상점의 "광고 보고 픽 받기", 게임오버의 "광고 보고 이어하기")
+# 에서는 이 카운트를 쌓지 말 것.** pricing.xlsx는 그 두 행동에도 30을 적립하라고
+# 적어놨지만, 적립량(30)이 임계값(30)과 같아서 누를 때마다 반드시 전면광고가
+# 먼저 뜨고 곧이어 보상형 광고가 뜬다 — 광고 두 개가 연속으로 나오는 셈이라
+# 사용자 경험도 나쁘고 AdMob이 권장하지 않는 형태다. 지금은 두 호출부 모두
+# show_rewarded_ad()만 부른다.
 
 const AD_COUNT_THRESHOLD := 30
 const AD_PACING_PATH := "user://ad_pacing.cfg"
@@ -63,6 +74,13 @@ const DIFFICULTY_AD_COUNT := {
 }
 
 var _ad_count: int = 0
+# 광고 제거 만료 시각(unix seconds). 0이면 이용권 없음.
+#
+# 서버가 유일한 기준이지만 값은 로컬에도 캐시한다(ad_pacing.cfg) — 오프라인이라
+# 조회가 실패했다고 해서 이미 돈을 낸 사용자에게 광고를 보여줄 순 없기 때문이다.
+# 로컬 값을 조작해봐야 자기가 볼 광고를 줄이는 정도라 픽처럼 재화가 걸린 문제도
+# 아니다(같은 파일에 있는 adcount와 같은 판단).
+var _ad_removed_until: int = 0
 
 func add_ad_count(amount: int) -> void:
 	if amount <= 0:
@@ -77,13 +95,34 @@ func add_ad_count_for_difficulty(difficulty: SettingsManager.Difficulty) -> void
 	add_ad_count(DIFFICULTY_AD_COUNT.get(difficulty, 0))
 
 func show_interstitial_ad() -> void:
+	# 광고 제거 이용권이 살아 있으면 전면광고를 띄우지 않는다. 이 확인이 없으면
+	# 3,000원을 내고 산 사용자에게 그대로 광고가 나간다 — 상품이 아예 동작하지
+	# 않는 셈이라, 광고 플러그인을 붙이는 순간 가장 먼저 터질 문제였다.
+	#
+	# 보상형 광고(show_rewarded_ad)는 막지 않는다. 상품 설명이 "전면광고가 뜨지
+	# 않아요"이고, 보상형은 사용자가 픽을 받으려고 **스스로 고르는** 것이라
+	# 제거 대상이 아니다.
+	if is_ad_removed():
+		return
 	if not is_available():
 		return  # 스텁 상태에선 조용히 아무 일도 안 함(보상형 광고와 달리 실패를 알릴 대상 UI가 없음).
 	# TODO: 플러그인 설치 후 실제 전면광고 표시 API 호출로 교체.
 
+# 광고 제거가 지금 유효한지. 서버가 준 만료 시각(unix seconds)과 현재 시각을 비교한다.
+func is_ad_removed() -> bool:
+	return _ad_removed_until > int(Time.get_unix_time_from_system())
+
+# 서버(ShopClient)가 준 만료 시각을 받아 캐시한다. 상점 화면도 같은 시그널을
+# 쓰므로, 거기서 조회할 때마다 여기 값도 같이 최신화된다.
+func _on_entitlements_fetched(result: Dictionary) -> void:
+	var until: Variant = result.get("ad_removed_until")
+	_ad_removed_until = int(until) if until != null else 0
+	_save_ad_count()
+
 func _save_ad_count() -> void:
 	var config := ConfigFile.new()
 	config.set_value("ads", "ad_count", _ad_count)
+	config.set_value("ads", "ad_removed_until", _ad_removed_until)
 	config.save(AD_PACING_PATH)
 
 func _load_ad_count() -> void:
@@ -91,3 +130,4 @@ func _load_ad_count() -> void:
 	if config.load(AD_PACING_PATH) != OK:
 		return
 	_ad_count = config.get_value("ads", "ad_count", 0)
+	_ad_removed_until = int(config.get_value("ads", "ad_removed_until", 0))

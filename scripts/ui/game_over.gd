@@ -14,13 +14,6 @@ const TOAST_SECONDS := 1.6
 # 너무 관대해서 2번의 기회만 더 준다.
 const CONTINUE_MISTAKE_COUNT := 3
 
-const DIFFICULTY_LABELS := {
-	SettingsManager.Difficulty.EASY: "쉬움",
-	SettingsManager.Difficulty.NORMAL: "보통",
-	SettingsManager.Difficulty.HARD: "어려움",
-	SettingsManager.Difficulty.CUSTOM: "커스텀",
-}
-
 var _colors: Dictionary
 var _background: ColorRect
 var _card: PanelContainer
@@ -80,12 +73,12 @@ func _build_ui() -> void:
 	vbox.add_child(subtitle)
 	_stagger_items.append(subtitle)
 
-	var difficulty_text: String = DIFFICULTY_LABELS.get(GameManager.current_difficulty, "?")
+	var difficulty_text: String = SettingsManager.difficulty_label(GameManager.current_difficulty)
 	var info_row := _build_stat_row("난이도", "%s · %dx%d" % [difficulty_text, GameManager.current_puzzle.size, GameManager.current_puzzle.size])
 	vbox.add_child(info_row)
 	_stagger_items.append(info_row)
 
-	var time_row := _build_stat_row("진행 시간", _format_seconds(GameManager.elapsed_seconds))
+	var time_row := _build_stat_row("진행 시간", UIKit.format_seconds(GameManager.elapsed_seconds))
 	vbox.add_child(time_row)
 	_stagger_items.append(time_row)
 
@@ -141,9 +134,6 @@ func _build_stat_row(label_text: String, value_text: String) -> HBoxContainer:
 	row.add_child(UIKit.styled_label(value_text, _colors.text_primary, 15))
 	return row
 
-func _format_seconds(seconds: float) -> String:
-	var total := int(seconds)
-	return "%02d:%02d" % [total / 60, total % 60]
 
 func _play_intro() -> void:
 	_card.pivot_offset = _card.size / 2.0
@@ -199,7 +189,10 @@ func _on_give_up_pressed() -> void:
 # 이어서 그리므로, 여기선 실수 횟수만 되돌리고 씬만 다시 불러오면 된다.
 func _on_watch_ad_pressed() -> void:
 	_watch_ad_button.disabled = true
-	AdManager.add_ad_count(30)
+	# 여기서 AdManager.add_ad_count()를 부르지 않는다. 전면광고 페이싱 카운트는
+	# "게임을 플레이했다"는 행동만 쌓아야 한다 — 광고를 보러 들어온 순간에 또
+	# 쌓으면, 적립량(30)이 임계값(30)과 같아서 전면광고가 먼저 뜨고 곧이어
+	# 보상형 광고가 뜬다(광고 두 개 연속). AdManager.add_ad_count 주석 참고.
 	AdManager.show_rewarded_ad()
 
 # 목숨(mistake_count)만 되돌린다. 누적 실수(total_mistakes)는 그대로 둬서
@@ -214,3 +207,10 @@ func _on_ad_watch_failed(_reason: String) -> void:
 
 func _show_toast(text: String) -> void:
 	UIKit.show_toast(self, _colors, text, TOAST_SECONDS)
+
+# 안드로이드 하드웨어 뒤로가기. project.godot의 quit_on_go_back을 껐기 때문에
+# 화면마다 직접 받아야 한다(안 받으면 버튼이 먹통이 된다).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		# 게임오버에서 뒤로가기는 "포기하기"와 같다.
+		_on_give_up_pressed()

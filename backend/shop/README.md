@@ -32,11 +32,8 @@
 ## 아직 안 된 것 (사람이 직접 해야 하는 부분)
 
 - **유료 결제**: ① Godot Android Export에 Play Billing 플러그인 설치
-  (`scripts/autoload/IAPManager.gd` — 지금은 항상 "이용 불가" 스텁) ② Play
-  Console에 앱 등록 + 아래 ID 그대로 관리형 상품 등록(`shop.gd`의 `sku` 값과
-  반드시 일치해야 함):
-  `pix_100`, `pix_400`, `pix_800`, `pix_2000`(젬팩 → 이제 픽팩),
-  `ad_removal_30d`(30일, 부가세 포함 3,000원)
+  (`scripts/autoload/IAPManager.gd` — 지금은 항상 "이용 불가" 스텁)
+  ② Play Console에 앱 등록 + 상품 등록 — 아래 "Play Console 결제 상품" 참고
   ③ 아래 "Google 서비스 계정 연결"
 - **광고 보상**: ① Android Export에 AdMob 플러그인 설치
   (`scripts/autoload/AdManager.gd` — 마찬가지로 스텁) ② AdMob 계정 생성,
@@ -44,6 +41,62 @@
   `custom_data`에 `SettingsManager.uid`가 실리도록 설정 ③ **AdMob 콘솔의 SSV
   테스트 기능으로 `handleAdmobSsv`(src/index.js) 서명 검증을 반드시 재검증**
   — Google 공식 문서대로 작성했지만 실제 서명된 콜백으로 테스트해본 적은 없음.
+
+## Play Console 결제 상품
+
+앱 패키지명은 **`com.devsel.dailymosaic`** (`export_presets.cfg`와 이 폴더의
+`wrangler.toml` `PACKAGE_NAME`이 같은 값이어야 한다 — 결제 검증이 이 값으로
+패키지를 확인한다).
+
+### 등록할 상품 5개
+
+**전부 "인앱 상품(관리형 상품)"으로 만든다. 정기 결제(구독)가 아니다** — 서버가
+`purchases/products/{sku}/tokens/{token}` 엔드포인트로 검증하기 때문이다
+(`verifyWithGoogle` 참고). 구독으로 만들면 검증이 통과하지 않는다.
+
+| 상품 ID | 이름(예시) | 가격(부가세 포함) | 지급 |
+|---|---|---|---|
+| `pix_100` | 픽 100개 | 1,100원 | 픽 100 |
+| `pix_400` | 픽 400개 | 3,300원 | 픽 400 |
+| `pix_800` | 픽 800개 | 5,500원 | 픽 800 |
+| `pix_2000` | 픽 2,000개 | 10,000원 | 픽 2,000 |
+| `ad_removal_30d` | 광고 제거 30일 | 3,000원 | 전면광고 30일 차단 |
+
+- **상품 ID는 위 문자열과 정확히 같아야 한다.** 클라이언트
+  (`scripts/ui/shop.gd`의 `PIX_PACKS` / `AD_REMOVAL_SKU`)와 서버
+  (`src/index.js`의 `PIX_AMOUNTS` / `AD_REMOVAL_SKU`) 양쪽이 이 값으로 매칭한다.
+  Play Console에서 한 번 만든 상품 ID는 **삭제해도 재사용할 수 없다** — 오타에 주의.
+- 가격은 `docs/pricing.xlsx` 기준이되 광고 제거만 3,000원(사업자 확정값)이다.
+  시트의 5,500원이 아니다.
+- **`ad_removal_30d`도 소모성(consumable)으로 다룬다.** 30일짜리지만 정기 결제가
+  아니라 "살 때마다 만료 시점부터 30일 연장"이라(`handleVerifyPurchase` 참고)
+  반복 구매가 가능해야 한다. 비소모성으로 두면 두 번째부터 못 산다.
+
+### ⚠️ 아직 코드에 없는 것: 구매 확인(acknowledge) / 소비(consume)
+
+Google Play는 **구매 후 3일 안에 acknowledge 하지 않으면 자동 환불**한다. 그리고
+소모성 상품은 consume 해야 다시 살 수 있다. 지금 서버는 검증만 하고
+acknowledge도 consume도 하지 않는다 — **이대로 출시하면 모든 결제가 3일 뒤
+환불되고, 픽팩은 한 번만 살 수 있다.**
+
+둘 중 하나로 처리한다:
+
+- **클라이언트에서**: Play Billing 라이브러리의 `consumeAsync()`를 호출한다.
+  소비는 확인을 겸하므로 이것만으로 둘 다 해결된다. 다섯 상품 모두 소모성이므로
+  전부 `consumeAsync()` 대상이다. 서버 검증(`/verify-purchase`)이 성공한
+  **뒤에** 소비해야 안전하다.
+- **서버에서**: `androidpublisher` API의
+  `purchases/products/{sku}/tokens/{token}:consume`을 `verifyWithGoogle` 성공
+  직후 호출한다. 서비스 계정에 권한이 필요하다.
+
+어느 쪽이든 실제 결제 테스트 전에 반드시 붙여야 한다.
+
+### 테스트
+
+- Play Console > 설정 > 라이선스 테스트에 테스트 계정을 등록하면 실제 청구 없이
+  결제 흐름을 돌려볼 수 있다.
+- 내부 테스트 트랙에 올린 빌드여야 상품이 조회된다(로컬 디버그 APK로는 결제
+  흐름이 동작하지 않는다).
 
 ## 배포 (이미 완료 — 재배포/재현 시 참고용)
 
@@ -201,3 +254,49 @@ npm run dev
 로컬(`--local`, D1 로컬 에뮬레이션)에서 바로 테스트 가능. 실제 Google Play
 검증과 AdMob SSV 서명 검증은 각각 서비스 계정 연결 / 실제 AdMob 콜백이 있어야
 테스트할 수 있다.
+
+## 개발 중 픽 잔액·소유 항목 손대기
+
+픽 잔액은 **서버가 유일한 기준**이다. 클라이언트(`ShopClient`)는 표시만 하므로,
+테스트하려고 클라이언트 값을 건드리면 화면만 거짓말하고 실제 구매는 서버에서
+`insufficient_balance`로 막힌다 — 반드시 아래처럼 D1을 직접 고친다.
+
+UID는 앱의 **홈 → 아바타 탭 → 프로필 모달**에 표시된다. 파일에서 직접 볼 수도 있다:
+
+```
+%APPDATA%\Godot\app_userdata\데일리모자이크\settings.cfg   (uid="...")
+```
+
+### 픽 채우기
+
+`backend/shop/`에서 실행. `<UID>`를 실제 값으로 바꾼다.
+
+```bash
+npx wrangler d1 execute mosaic-shop --remote --command "INSERT INTO pix_balances (uid, balance) VALUES ('<UID>', 100000) ON CONFLICT(uid) DO UPDATE SET balance = 100000"
+```
+
+확인:
+
+```bash
+npx wrangler d1 execute mosaic-shop --remote --command "SELECT * FROM pix_balances WHERE uid = '<UID>'"
+```
+
+앱에서는 화면을 나갔다 들어오면(잔액을 다시 조회하는 시점) 반영된다.
+
+### 테마를 사지 않고 바로 열기
+
+구매 흐름까지 같이 시험하려면 픽을 채우고 앱에서 사는 편이 낫다. 소유 상태만
+필요하면 직접 넣어도 된다(`item_id`는 `CustomizePresets.THEMES`의 id).
+
+```bash
+npx wrangler d1 execute mosaic-shop --remote --command "INSERT OR IGNORE INTO owned_items (uid, item_id, purchased_at) VALUES ('<UID>', 'theme_wood', strftime('%s','now'))"
+```
+
+### 되돌리기
+
+```bash
+npx wrangler d1 execute mosaic-shop --remote --command "DELETE FROM owned_items WHERE uid = '<UID>'"
+npx wrangler d1 execute mosaic-shop --remote --command "UPDATE pix_balances SET balance = 0 WHERE uid = '<UID>'"
+```
+
+> ⚠️ `--remote`는 **실제 배포된 D1**을 고친다. 자기 테스트 uid만 건드릴 것.

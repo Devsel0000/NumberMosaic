@@ -26,7 +26,7 @@ namespace_id = "2002"
 
 [vars]
 # Play Console의 앱 패키지명 (예: "com.example.mosaicchallenge").
-PACKAGE_NAME = "REPLACE_WITH_ANDROID_PACKAGE_NAME"
+PACKAGE_NAME = "com.devsel.dailymosaic"
 
 # 아래 값들은 평문 vars가 아니라 반드시 시크릿으로 등록한다:
 #   npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_EMAIL

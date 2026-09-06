@@ -62,6 +62,14 @@ const PIX_ITEM_PRICES = {
 	avatar_icon_owl: 50,
 	avatar_icon_penguin: 50,
 	avatar_icon_lion: 50,
+	// 테마 묶음 — docs/pricing.xlsx의 "특수 텍스쳐" 등급(800). 테마 하나를 사면
+	// scripts/ui/customize_presets.gd의 THEMES가 배경/채우기/비우기/글자색 4개를
+	// 한 번에 열어준다(그 색들은 낱개로는 팔지 않으므로 여기 표에도 없다 —
+	// 소유 판정은 항상 이 테마 id 하나로 한다).
+	theme_wood: 800,
+	theme_leaf: 800,
+	theme_water: 800,
+	theme_metal: 800,
 };
 
 // reason -> 가격(픽). owned_items와 달리 반복 구매가 정상이라(힌트는 여러 번

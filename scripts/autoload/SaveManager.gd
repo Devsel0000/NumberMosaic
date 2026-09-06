@@ -65,6 +65,34 @@ func load_saved_game() -> bool:
 	GameManager.is_daily_puzzle = bool(state_dict.get("is_daily_puzzle", false)) and GameManager.daily_date != ""
 	return true
 
+# 저장된 판의 요약만 읽는다(GameManager를 건드리지 않음). 메인 화면의 "이어하기"
+# 버튼이 "무슨 판을 이어가는지"를 보여주기 위한 것 — load_saved_game()은 실제로
+# 판을 GameManager에 올려버리므로 이 용도로는 쓸 수 없다.
+#
+# 읽을 수 없거나 형식이 이상하면 빈 Dictionary를 돌려준다(호출부는 is_empty()로
+# 확인). 여기서는 파일을 지우지 않는다 — 단순 조회가 세이브를 날리면 안 된다.
+func peek_saved_game() -> Dictionary:
+	if not has_saved_game():
+		return {}
+	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file == null:
+		return {}
+	var puzzle_data: Variant = file.get_var()
+	var state_data: Variant = file.get_var()
+	file.close()
+	if typeof(puzzle_data) != TYPE_DICTIONARY or typeof(state_data) != TYPE_DICTIONARY:
+		return {}
+	var puzzle_dict: Dictionary = puzzle_data
+	var state_dict: Dictionary = state_data
+	if not puzzle_dict.has("size"):
+		return {}
+	return {
+		"size": int(puzzle_dict["size"]),
+		"difficulty": state_dict.get("difficulty", SettingsManager.Difficulty.NORMAL),
+		"elapsed_seconds": float(state_dict.get("elapsed_seconds", 0.0)),
+		"is_daily_puzzle": bool(state_dict.get("is_daily_puzzle", false)),
+	}
+
 func clear_saved_game() -> void:
 	if has_saved_game():
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))

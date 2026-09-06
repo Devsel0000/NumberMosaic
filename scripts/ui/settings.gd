@@ -8,6 +8,7 @@ extends Control
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
+const SHOP_SCENE := "res://scenes/Shop.tscn"
 const TUTORIAL_SCENE := "res://scenes/Tutorial.tscn"
 
 signal _confirm_resolved(result: bool)
@@ -66,17 +67,18 @@ func _build_ui() -> void:
 		SettingsManager.challenge_mode_default,
 		_on_challenge_toggle_pressed
 	))
+	content.add_child(_build_audio_section())
 	# 튜토리얼은 첫 실행 때 한 번만 뜨고 끝이라, 다시 보고 싶어도 방법이 없었다.
 	content.add_child(_build_action_row("게임 방법 다시 보기", "단서 읽는 법과 도구 사용법을 다시 봅니다.", "보기", _on_tutorial_pressed))
 
 	# 뒤로가기 버튼 대신, 다른 화면과 같은 하단 탭바를 둔다(항상 떠 있는 내비게이션).
-	root.add_child(UIKit.build_bottom_tab_bar(_colors, "settings", _on_customize_pressed, _on_back_pressed, Callable()))
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "settings", _on_customize_pressed, _on_back_pressed, Callable(), _on_shop_pressed))
 
 func _build_top_bar() -> MarginContainer:
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right"]:
 		margin.add_theme_constant_override(side, 20)
-	margin.add_theme_constant_override("margin_top", 24)
+	UIKit.apply_safe_top_margin(margin, self)
 	margin.add_theme_constant_override("margin_bottom", 8)
 
 	margin.add_child(UIKit.styled_label("설정", _colors.text_primary, 20))
@@ -108,10 +110,49 @@ func _build_difficulty_section() -> VBoxContainer:
 
 	return vbox
 
+# 소리 / 진동 / 알림. 볼륨 두 개는 즉시 반영된다 — 배경음악은 곡을 다시 로드하지
+# 않고 볼륨만 바꾸고(MusicManager.apply_volume), 효과음은 슬라이더를 놓는 순간
+# 한 번 들려줘서 지금 크기를 바로 확인할 수 있게 한다.
+func _build_audio_section() -> VBoxContainer:
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	vbox.add_child(UIKit.styled_label("소리와 알림", _colors.text_primary, 15))
+
+	vbox.add_child(_build_slider_row(
+		"배경음악", 0.0, 1.0, 0.05, SettingsManager.bgm_volume,
+		_on_bgm_volume_changed, _format_percent
+	))
+	vbox.add_child(_build_slider_row(
+		"효과음", 0.0, 1.0, 0.05, SettingsManager.sfx_volume,
+		_on_sfx_volume_changed, _format_percent, SfxManager.preview_volume
+	))
+	vbox.add_child(_build_toggle_row(
+		"진동",
+		"도전 모드에서 틀렸을 때 짧게 울립니다. 진동 모터가 없는 기기에서는 켜도 아무 일이 없어요.",
+		SettingsManager.vibration_enabled,
+		_on_vibration_toggled
+	))
+	# 알림은 아직 실제로 보내지 않는다(푸시 인프라·안드로이드 권한 요청 미구현).
+	# 설명에서 그 사실을 분명히 밝힌다 — 되는 척하지 않는다는 이 프로젝트 기조대로,
+	# "받겠다"가 아니라 "준비되면 쓰겠다"로 적는다. 실제 발송이 붙으면 이 문구만
+	# 바꾸면 된다.
+	vbox.add_child(_build_toggle_row(
+		"알림 받기",
+		"데일리 퍼즐 알림 기능은 아직 준비 중이에요. 미리 켜두면 준비되는 대로 받아볼 수 있어요.",
+		SettingsManager.notifications_enabled,
+		_on_notifications_toggled
+	))
+	return vbox
+
+func _format_percent(value: float) -> String:
+	return "꺼짐" if value <= 0.0 else "%d%%" % int(round(value * 100.0))
+
 # label_text 옆(오른쪽)에 현재 수치를 보여주고, 슬라이더를 움직일 때마다 값 라벨도
 # 같이 갱신한다. value_formatter는 슬라이더 값(float)을 화면에 보여줄 문자열로
 # 바꾸는 함수 (격자 크기는 "8×8", 단서 비율은 "55%" 식으로 서로 다르게 표시).
-func _build_slider_row(label_text: String, min_v: float, max_v: float, step_v: float, value: float, callback: Callable, value_formatter: Callable) -> VBoxContainer:
+# on_release는 슬라이더에서 손을 뗐을 때 한 번만 부른다(효과음 미리듣기용) —
+# 드래그하는 내내 부르면 소리가 겹쳐서 시끄럽다.
+func _build_slider_row(label_text: String, min_v: float, max_v: float, step_v: float, value: float, callback: Callable, value_formatter: Callable, on_release: Callable = Callable()) -> VBoxContainer:
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 6)
 
@@ -132,6 +173,11 @@ func _build_slider_row(label_text: String, min_v: float, max_v: float, step_v: f
 		value_label.text = value_formatter.call(new_value)
 		callback.call(new_value)
 	)
+	if on_release.is_valid():
+		slider.drag_ended.connect(func(value_changed: bool) -> void:
+			if value_changed:
+				on_release.call()
+		)
 	vbox.add_child(slider)
 	return vbox
 
@@ -159,18 +205,30 @@ func _build_toggle_row(title: String, desc: String, value: bool, callback: Calla
 	text_vbox.add_child(desc_label)
 
 	var toggle_button := Button.new()
-	toggle_button.text = "켜짐" if value else "꺼짐"
 	toggle_button.toggle_mode = true
 	toggle_button.button_pressed = value
-	toggle_button.custom_minimum_size = Vector2(58, 32)
+	toggle_button.custom_minimum_size = Vector2(64, UIKit.MIN_TOUCH)
 	toggle_button.focus_mode = Control.FOCUS_NONE
-	var bg: Color = _colors.accent if value else _colors.grid_line
-	var font_color: Color = _colors.text_oninverse if value else _colors.text_secondary
-	UIKit.apply_flat_button(toggle_button, bg, font_color, 999)
-	toggle_button.toggled.connect(callback)
+	_style_toggle_button(toggle_button, value)
+	# 켜짐/꺼짐 모양은 이 버튼이 스스로 갱신한다. 예전엔 콜백 쪽에서 _refresh()로
+	# 화면을 통째로 다시 그려 모양을 맞췄는데, 그러면 스크롤이 맨 위로 튄다 —
+	# 소리/진동/알림 항목이 아래쪽에 생기면서 "토글 한 번 누를 때마다 화면이 위로
+	# 튀어 다시 스크롤해야 하는" 문제가 눈에 띄게 됐다.
+	# (난이도 커스텀·도전 모드 토글은 슬라이더가 나타나거나 확인창을 취소했을 때
+	#  되돌려야 해서 여전히 _refresh()가 필요하다 — 그쪽 콜백이 직접 부른다.)
+	toggle_button.toggled.connect(func(pressed: bool) -> void:
+		_style_toggle_button(toggle_button, pressed)
+		callback.call(pressed)
+	)
 	row.add_child(toggle_button)
 
 	return panel
+
+func _style_toggle_button(button: Button, value: bool) -> void:
+	button.text = "켜짐" if value else "꺼짐"
+	var bg: Color = _colors.accent if value else _colors.grid_line
+	var font_color: Color = _colors.text_oninverse if value else _colors.text_secondary
+	UIKit.apply_flat_button(button, bg, font_color, 999)
 
 # _build_toggle_row와 같은 카드 모양인데, 오른쪽이 켜짐/꺼짐 토글이 아니라
 # 한 번 누르는 동작 버튼인 버전.
@@ -199,7 +257,7 @@ func _build_action_row(title: String, desc: String, button_text: String, callbac
 
 	var action_button := Button.new()
 	action_button.text = button_text
-	action_button.custom_minimum_size = Vector2(58, 32)
+	action_button.custom_minimum_size = Vector2(64, UIKit.MIN_TOUCH)
 	action_button.focus_mode = Control.FOCUS_NONE
 	UIKit.apply_flat_button(action_button, _colors.bg_base, _colors.text_primary, 999, _colors.grid_line, 1)
 	action_button.pressed.connect(callback)
@@ -292,6 +350,9 @@ func _on_tutorial_pressed() -> void:
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
 
+func _on_shop_pressed() -> void:
+	get_tree().change_scene_to_file(SHOP_SCENE)
+
 func _on_customize_pressed() -> void:
 	get_tree().change_scene_to_file(CUSTOMIZE_SCENE)
 
@@ -305,6 +366,28 @@ func _on_custom_toggle_pressed(pressed: bool) -> void:
 
 # 슬라이더는 드래그하는 동안 초당 수십 번 불린다. 값은 즉시 반영하되 디스크
 # 쓰기는 SettingsManager가 모아서 한 번만 한다(request_save).
+func _on_bgm_volume_changed(value: float) -> void:
+	SettingsManager.bgm_volume = clampf(value, 0.0, 1.0)
+	# 곡을 다시 로드하지 않고 볼륨만 바꾼다 — refresh()를 부르면 슬라이더를 움직일
+	# 때마다 배경음악이 처음부터 다시 재생된다.
+	MusicManager.apply_volume()
+	SettingsManager.request_save()
+
+func _on_sfx_volume_changed(value: float) -> void:
+	SettingsManager.sfx_volume = clampf(value, 0.0, 1.0)
+	SettingsManager.request_save()
+
+func _on_vibration_toggled(pressed: bool) -> void:
+	SettingsManager.vibration_enabled = pressed
+	SettingsManager.save_settings()
+	# 켠 직후 한 번 울려서 어떤 느낌인지 바로 알 수 있게 한다.
+	if pressed:
+		SfxManager.vibrate()
+
+func _on_notifications_toggled(pressed: bool) -> void:
+	SettingsManager.notifications_enabled = pressed
+	SettingsManager.save_settings()
+
 func _on_grid_size_changed(value: float) -> void:
 	SettingsManager.grid_size = clampi(int(value), SettingsManager.MIN_GRID_SIZE, SettingsManager.MAX_GRID_SIZE)
 	SettingsManager.request_save()
@@ -330,3 +413,9 @@ func _on_challenge_toggle_pressed(button_pressed: bool) -> void:
 		SettingsManager.challenge_mode_default = button_pressed
 		SettingsManager.save_settings()
 	_refresh()
+
+# 안드로이드 하드웨어 뒤로가기. project.godot의 quit_on_go_back을 껐기 때문에
+# 화면마다 직접 받아야 한다(안 받으면 버튼이 먹통이 된다).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_on_back_pressed()

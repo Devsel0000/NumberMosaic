@@ -15,6 +15,7 @@ extends Control
 const GAME_OVER_SCENE := "res://scenes/GameOver.tscn"
 const PUZZLE_COMPLETE_SCENE := "res://scenes/PuzzleComplete.tscn"
 const MAIN_SCENE := "res://scenes/Main.tscn"
+const SHOP_SCENE := "res://scenes/Shop.tscn"
 
 const CELL_MIN_SIZE := 24
 const CELL_MAX_SIZE := 64
@@ -33,7 +34,9 @@ const CELL_MAX_SIZE := 64
 # 리밋(0.79)까지 24%p 여유를 남겨 세로가 더 짧은 기기에서도 잘리지 않는다.
 const GRID_HEIGHT_RATIO := 0.6
 const WRONG_FLASH_SECONDS := 0.4
-const MEMO_SWATCH_SIZE := 34
+# 6개가 한 줄에 들어가야 해서 44(UIKit.MIN_TOUCH)까지는 못 키우지만,
+# 34는 실제 폰에서 약 4.3mm라 너무 작았다. 6×42 + 간격 5×10 + 여백 36 = 338 < 540.
+const MEMO_SWATCH_SIZE := 42
 const TOAST_SECONDS := 1.6
 
 const MIN_ZOOM := 0.6
@@ -47,13 +50,6 @@ const WHEEL_ZOOM_STEP := 0.1
 # 미리보기도 같은 상수를 참조하므로 여기 지역 상수로 중복해서 들고 있지 않는다.
 
 # 메모 색상은 튜토리얼 화면도 같이 쓰므로 Palette.MEMO_COLORS 하나로 둔다.
-
-const DIFFICULTY_LABELS := {
-	SettingsManager.Difficulty.EASY: "쉬움",
-	SettingsManager.Difficulty.NORMAL: "보통",
-	SettingsManager.Difficulty.HARD: "어려움",
-	SettingsManager.Difficulty.CUSTOM: "커스텀",
-}
 
 enum ToolMode { FILL, CLEAR, MEMO }
 enum ClueStatus { NORMAL, CONTRADICTED, FULLY_USED }
@@ -107,6 +103,10 @@ func _ready() -> void:
 	_apply_customization()
 	_build_styles()
 
+	# 오래 들여다보며 생각하는 화면이라 여기서만 화면을 켜둔다. 앱 전역 설정은
+	# project.godot에서 꺼놨다(메뉴/상점에서까지 켜두면 배터리만 먹는다).
+	DisplayServer.screen_set_keep_on(true)
+
 	GameManager.puzzle_completed.connect(_on_puzzle_completed)
 	GameManager.game_over.connect(_on_game_over)
 	GameManager.mistake_made.connect(_on_mistake_made)
@@ -138,6 +138,11 @@ func _ready() -> void:
 	_update_top_bar()
 	_set_tool(ToolMode.FILL, -1)
 	set_process(true)
+
+# 이 화면을 벗어나면 화면 켜두기를 반드시 되돌린다 — 씬을 바꿔 나가든
+# 앱이 내려가든 여기를 지난다.
+func _exit_tree() -> void:
+	DisplayServer.screen_set_keep_on(false)
 
 # 화면을 그리기 전에 current_puzzle이 준비되도록 보장한다. 생성이 백그라운드
 # 스레드에서 돌고 있으면 로딩 오버레이를 띄우고 기다린다.
@@ -210,6 +215,10 @@ func _apply_customization() -> void:
 	_colors.text_primary = Color(bg_preset["text_primary"])
 	_colors.text_secondary = Color(bg_preset["text_secondary"])
 	_colors.clue_fully_used = Color(bg_preset["clue_fully_used"])
+	# 미확정 칸 색도 배경 프리셋을 따라간다. 안 그러면 어두운 배경 프리셋에서
+	# text_primary만 밝아지고 칸은 크림색(#EAE3D3)으로 남아서, 미확정 칸의 클루
+	# 숫자가 대비 1.16으로 사실상 안 보였다(CustomizePresets 주석 참고).
+	_colors.cell_default = Color(bg_preset["cell_default"])
 
 	var fill_preset := CustomizePresets.find(CustomizePresets.FILL_COLORS, SettingsManager.fill_color_id)
 	_colors.cell_filled = Color(fill_preset["color"])
@@ -316,12 +325,10 @@ func _build_ui() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 
-	var background := ColorRect.new()
-	background.color = _colors.bg_base
-	background.anchor_right = 1.0
-	background.anchor_bottom = 1.0
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(background)
+	# 배경 프리셋에 텍스처(나무/물/메탈)가 있으면 사진을, 없으면 평면 색을 깐다.
+	add_child(UIKit.build_background(
+		_colors, CustomizePresets.find(CustomizePresets.BACKGROUNDS, SettingsManager.board_background_id)
+	))
 
 	var root := VBoxContainer.new()
 	root.anchor_right = 1.0
@@ -351,7 +358,7 @@ func _build_top_bar() -> MarginContainer:
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right"]:
 		margin.add_theme_constant_override(side, 18)
-	margin.add_theme_constant_override("margin_top", 22)
+	UIKit.apply_safe_top_margin(margin, self)
 	margin.add_theme_constant_override("margin_bottom", 6)
 
 	var row := HBoxContainer.new()
@@ -451,7 +458,10 @@ func _refresh_pix_chip() -> void:
 	if _pix_chip_slot == null:
 		return
 	UIKit.clear_children(_pix_chip_slot)
-	_pix_chip_slot.add_child(UIKit.build_pix_chip(_colors, _pix_balance, 12))
+	# 이 화면에는 하단 탭바가 없어서, 힌트를 쓰다 픽이 떨어지면 상점으로 갈 길이
+	# 없었다(홈 → 상점 탭으로 세 번 이동). 칩을 누르면 바로 상점으로 간다 —
+	# 진행 상황은 매 수마다 자동저장되므로 나갔다 와도 그대로다.
+	_pix_chip_slot.add_child(UIKit.build_pix_chip(_colors, _pix_balance, 12, _on_pix_chip_pressed))
 
 func _build_hint_disabled_notice(text: String) -> Button:
 	var button := Button.new()
@@ -745,6 +755,11 @@ func _apply_cell_look(button: Button, style: StyleBoxFlat, font_color: Color) ->
 		button.add_theme_color_override(font_key, font_color)
 
 func _on_cell_touched(x: int, y: int) -> void:
+	# 판이 끝났으면(완료/게임오버) 더 받지 않는다. 결과 화면으로 넘어가는
+	# change_scene_to_file()은 프레임 끝으로 미뤄지므로, 그 사이에 들어온 탭이
+	# 이미 끝난 판의 상태를 또 바꾸는 걸 막는다.
+	if _finished:
+		return
 	# 힌트 대상 칸을 고르고 서버 확인을 기다리는 동안은 입력을 전부 막는다 —
 	# 안 막으면 응답이 오기 전에 같은 칸(또는 다른 칸)을 또 눌러서 요청이
 	# 겹칠 수 있다. 응답은 보통 1초 안에 오므로 체감상 크게 안 걸린다.
@@ -776,6 +791,7 @@ func _on_cell_touched(x: int, y: int) -> void:
 	else:
 		GameManager.set_cell_state(x, y, target_state, target_memo_color)
 
+	SfxManager.play_tap()
 	_refresh_neighborhood(x, y)
 	_update_top_bar()
 	if not _finished:
@@ -802,7 +818,7 @@ func _on_hint_button_pressed(hint_id: String) -> void:
 		return
 	var hint: Dictionary = CustomizePresets.find(CustomizePresets.HINTS, hint_id)
 	if _pix_balance >= 0 and _pix_balance < int(hint["price"]):
-		_show_toast("픽이 부족해요 (%d픽 필요)" % int(hint["price"]))
+		_show_toast("픽이 부족해요 (%d픽 필요). 픽 잔액을 누르면 충전할 수 있어요." % int(hint["price"]))
 		_refresh_hint_buttons()  # toggle_mode 버튼이라 눌린 채로 남는 걸 되돌림
 		return
 	_pending_hint = hint_id
@@ -829,13 +845,18 @@ func _handle_hint_target(x: int, y: int) -> void:
 
 	match hint_id:
 		"hint_reveal_cell":
-			var already_correct: bool = puzzle.is_cell_correct(x, y) and puzzle.cell_states[y][x] != GameManager.CellState.EMPTY and puzzle.cell_states[y][x] != GameManager.CellState.MARKED
-			if already_correct:
+			if _is_cell_resolved(x, y):
 				_show_toast("이미 확정된 칸이에요")
 				return
 		"hint_reveal_clue":
 			if not puzzle.clues_shown[y][x]:
 				_show_toast("숫자가 보이는 단서 칸을 선택하세요")
+				return
+			# 이웃 9칸이 이미 전부 정답대로 확정돼 있으면 이 힌트는 보드를
+			# 하나도 바꾸지 못한다 — 그대로 진행하면 픽만 빠지고 아무 일도
+			# 일어나지 않는다("단서가 보이는가"만 확인하던 예전 동작).
+			if not _clue_has_unresolved_neighbor(x, y):
+				_show_toast("이 단서의 이웃은 이미 다 확정됐어요")
 				return
 		"hint_add_clue":
 			if puzzle.clues_shown[y][x]:
@@ -848,6 +869,30 @@ func _handle_hint_target(x: int, y: int) -> void:
 	_hint_target = Vector2i(x, y)
 	_refresh_hint_buttons()
 	ShopClient.spend_pix(hint_id)
+
+# 이 칸이 "정답대로 확정된" 상태인가. 채우기/비우기로 명시적으로 확정했고 그게
+# 정답과 맞아야 한다 — 기본(EMPTY)이나 메모(MARKED)는 아직 미확정으로 본다.
+# 힌트 두 종("한 칸 보기"/"단서 하나 보기")이 같은 기준을 써야 해서 하나로 뺐다.
+func _is_cell_resolved(x: int, y: int) -> bool:
+	var puzzle := GameManager.current_puzzle
+	var state: GameManager.CellState = puzzle.cell_states[y][x]
+	if state != GameManager.CellState.FILLED and state != GameManager.CellState.WHITE:
+		return false
+	return puzzle.is_cell_correct(x, y)
+
+# 이 단서의 3x3 이웃(자기 자신 포함) 중 아직 정답대로 확정되지 않은 칸이
+# 하나라도 있는지 — 즉 "단서 하나 보기"가 실제로 바꿀 게 있는지.
+func _clue_has_unresolved_neighbor(cx: int, cy: int) -> bool:
+	var puzzle := GameManager.current_puzzle
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var nx := cx + dx
+			var ny := cy + dy
+			if nx < 0 or nx >= puzzle.size or ny < 0 or ny >= puzzle.size:
+				continue
+			if not _is_cell_resolved(nx, ny):
+				return true
+	return false
 
 func _on_pix_balance_fetched(balance: int) -> void:
 	_pix_balance = balance
@@ -863,7 +908,7 @@ func _on_pix_spent(success: bool, hint_reason: String, _already_spent: bool, bal
 
 	if not success:
 		if error_code == "insufficient_balance":
-			_show_toast("픽이 부족해요")
+			_show_toast("픽이 부족해요. 픽 잔액을 누르면 충전할 수 있어요.")
 		else:
 			_show_toast("힌트를 쓰지 못했어요. 잠시 후 다시 시도해주세요.")
 		_refresh_hint_buttons()
@@ -943,7 +988,7 @@ func _start_memo_row_tween(show: bool) -> void:
 func _update_top_bar() -> void:
 	var puzzle := GameManager.current_puzzle
 	var mode_text := "도전" if GameManager.current_mode == GameManager.GameMode.CHALLENGE else "일반"
-	var difficulty_text: String = DIFFICULTY_LABELS.get(GameManager.current_difficulty, "?")
+	var difficulty_text: String = SettingsManager.difficulty_label(GameManager.current_difficulty)
 	_difficulty_label.text = "%s %dx%d (%s)" % [difficulty_text, puzzle.size, puzzle.size, mode_text]
 	for i in _mistake_dots.size():
 		var used := i < GameManager.mistake_count
@@ -957,6 +1002,7 @@ func _update_time_label() -> void:
 	_time_label.text = "%02d:%02d" % [total_seconds / 60, total_seconds % 60]
 
 func _on_mistake_made(mistake_count: int, x: int, y: int) -> void:
+	SfxManager.play_mistake()
 	_update_top_bar()
 	_flash_wrong_cell(x, y)
 	_show_toast("틀렸어요! (%d/%d)" % [mistake_count, GameManager.mistake_limit])
@@ -968,6 +1014,13 @@ func _flash_wrong_cell(x: int, y: int) -> void:
 	if is_instance_valid(button) and not _finished:
 		_refresh_cell(x, y)
 
+# 픽 충전하러 상점으로. 힌트 차감 응답을 기다리는 중이면 나가지 않는다
+# (_on_back_pressed와 같은 이유 — 차감만 되고 결과를 못 받는다).
+func _on_pix_chip_pressed() -> void:
+	if _hint_target != Vector2i(-1, -1):
+		return
+	get_tree().change_scene_to_file(SHOP_SCENE)
+
 func _on_back_pressed() -> void:
 	# 힌트 픽 차감 확인을 기다리는 동안 나가면, 서버는 이미 차감했는데 그
 	# 결과(칸 공개)를 반영할 화면이 사라져서 픽만 날아가 버린다. 응답은
@@ -978,6 +1031,7 @@ func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
 
 func _on_puzzle_completed(_elapsed_seconds: float) -> void:
+	SfxManager.play_complete()
 	_finished = true
 	set_process(false)
 	StatsManager.record_completion(GameManager.current_difficulty, GameManager.current_mode, GameManager.elapsed_seconds)
@@ -996,3 +1050,10 @@ func _on_game_over(_mistake_count: int) -> void:
 	set_process(false)
 	SaveManager.clear_saved_game()
 	get_tree().change_scene_to_file(GAME_OVER_SCENE)
+
+# 안드로이드 하드웨어 뒤로가기. project.godot의 quit_on_go_back을 껐기 때문에
+# 화면마다 직접 받아야 한다(안 받으면 버튼이 먹통이 된다).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		# 힌트 차감 응답을 기다리는 중이면 _on_back_pressed()가 알아서 무시한다.
+		_on_back_pressed()

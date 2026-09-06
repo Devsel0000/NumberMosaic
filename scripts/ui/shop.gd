@@ -1,33 +1,24 @@
 extends Control
 
-# main.gd/settings.gd/customize.gd와 같은 방식(코드로 전체 조립 + 상태 바뀌면
-# 통째로 다시 그림)으로 작성. docs/design/Shop.dc.html 목업 기준.
+# 상점 = 재화(픽)와 광고 제거만 파는 화면. docs/design/Shop.dc.html 목업 기준.
 #
-# "단품" 탭의 무료 스와치는 결제 없이 바로 적용된다(꾸미기 화면과 똑같은 무료
-# 프리셋을 여기서도 보고 바로 적용할 수 있게 한 것 — 값은 SettingsManager에
-# 그대로 저장). 일부 스와치는 "price"가 있는 프리미엄 항목이라 픽으로 사야
-# 하는데, 이건 실제 결제(Play Billing)와 무관하게 지금 갖고 있는 픽 잔액에서
-# 바로 차감된다(backend/shop/src/index.js의 POST /purchase-item) — "재화구매"
-# 탭에서 산 픽을 실제로 쓸 곳이 여기다.
-# "패키지"/"재화구매" 탭은 실제 결제 백엔드가 없어서, "구매"를 눌러도 결제가
-# 일어나지 않고 준비 중이라는 토스트만 뜬다 — 안 되는 걸 되는 척하지 않기 위함.
+# 예전엔 "단품 / 패키지 / 재화구매" 3개 탭이었는데, "단품" 탭이 꾸미기 화면과
+# 똑같은 스와치 목록을 똑같은 헬퍼로 그리는 완전한 복제본이었다(하단 탭바도
+# 두 화면 모두 "꾸미기"를 활성으로 표시해서, 사용자 입장에선 둘을 구분할 이유가
+# 없었다). 코스메틱은 꾸미기 화면 안에서 잠금 해제 방식으로 이미 살 수 있으므로
+# 단품 탭은 통째로 뺐다 — 상점은 "픽을 얻는 곳", 꾸미기는 "픽을 쓰는 곳"으로
+# 역할을 갈랐다.
 #
-# 예전엔 "패키지" 탭에 스와치 테마 번들 4종이 있었는데, 실제로 존재하지 않는
-# CustomizePresets 색상값을 참조하고 있어서 구매해도 아무 것도 적용되지 않는
-# 죽은 상품이었다(백엔드도 지급을 안 해줌 — purchases 기록만 남기고 끝). 실제
-# 완성하는 대신 통째로 뺐다 — 광고 제거만 이 탭에 남긴다.
+# 남은 내용이 픽 팩 4개 + 광고 보상 + 광고 제거뿐이라 탭바도 같이 없앴다
+# (탭 하나에 카드 한 장씩 있는 구조였다).
+#
+# "재화구매"는 실제 결제 백엔드가 없어서, "구매"를 눌러도 결제가 일어나지 않고
+# 준비 중이라는 토스트만 뜬다 — 안 되는 걸 되는 척하지 않기 위함.
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
 const SETTINGS_SCENE := "res://scenes/Settings.tscn"
-const SWATCH_SIZE := 44
 const TOAST_SECONDS := 1.6
-
-const TABS := [
-	{"id": "single", "label": "단품"},
-	{"id": "package", "label": "패키지"},
-	{"id": "currency", "label": "재화구매"},
-]
 
 # pricing.xlsx의 "유료 픽 구매" 표 그대로 — backend/shop/src/index.js의
 # PIX_AMOUNTS와 반드시 맞춰야 한다.
@@ -39,28 +30,29 @@ const PIX_PACKS := [
 ]
 
 # backend/shop/src/index.js의 AD_REMOVAL_SKU/AD_REMOVAL_DAYS와 반드시 맞춰야 한다.
-# 가격은 부가세 포함 3,000원(사업자 확정값).
+# 가격은 부가세 포함 3,000원(사업자 확정값 — pricing.xlsx의 5,500원보다 우선).
 const AD_REMOVAL_SKU := "ad_removal_30d"
 const AD_REMOVAL_PRICE := "3,000원"
 const AD_REMOVAL_DAYS := 30
 
 var _colors: Dictionary
-var _tab: String = "single"
-# -1이면 "아직 안 불러옴"(잔액 표시 자리 자체를 숨김) — ShopClient가 배포 안
+# -1이면 "아직 안 불러옴"(칩에 숫자 대신 —가 나온다) — ShopClient가 배포 안
 # 됐거나 요청이 실패해도 "0픽"이라고 거짓으로 보여주지 않기 위함.
 var _pix_balance: int = -1
 # 광고 제거 활성 여부/만료 시각(unix seconds). fetch_entitlements()로 받아온다.
 var _ad_removed: bool = false
 var _ad_removed_until: int = 0
-# 픽으로 산 코스메틱 id 목록 — customize.gd와 같은 이유로 화면 진입 시 매번
-# 새로 받아온다(로컬 캐시 없음).
-var _owned_items: Array = []
-# 토스트 전용 레이어. 이 화면은 상태가 바뀔 때마다 자식을 전부 갈아끼우는데,
-# 토스트를 화면에 직접 붙이면 띄우자마자 그 다시 그리기에 휩쓸려 사라졌다
-# (구매 완료/잔액 갱신 토스트가 사실상 안 보였던 원인). 이 레이어만 남긴다.
+
+# 뼈대에서 딱 한 번만 만들어지는 자리들. 잔액이나 광고 제거 상태가 나중에
+# 도착하면 이 자리의 자식만 갈아끼운다 — 예전엔 화면을 통째로 다시 그려서
+# 스크롤이 매번 맨 위로 튀었다(customize.gd가 이미 같은 이유로 고쳐둔 방식).
+var _pix_chip_slot: HBoxContainer
+var _content: VBoxContainer
+# 토스트 전용 레이어. 다시 그리기에 휩쓸려 사라지지 않도록 뼈대 밖에 둔다.
 var _toast_layer: CanvasLayer
 
 func _ready() -> void:
+	_colors = Palette.current()
 	_toast_layer = CanvasLayer.new()
 	add_child(_toast_layer)
 	IAPManager.purchase_succeeded.connect(_on_purchase_succeeded)
@@ -69,21 +61,14 @@ func _ready() -> void:
 	ShopClient.entitlements_fetched.connect(_on_entitlements_fetched)
 	ShopClient.reward_claimed.connect(_on_reward_claimed)
 	ShopClient.purchase_verified.connect(_on_purchase_verified)
-	ShopClient.owned_items_fetched.connect(_on_owned_items_fetched)
-	ShopClient.item_purchased.connect(_on_item_purchased)
 	AdManager.ad_watch_finished.connect(_on_ad_watch_finished)
 	AdManager.ad_watch_failed.connect(_on_ad_watch_failed)
 	ShopClient.fetch_balance(SettingsManager.uid)
 	ShopClient.fetch_entitlements(SettingsManager.uid)
-	ShopClient.fetch_owned_items(SettingsManager.uid)
-	_refresh()
+	_build_shell()
+	_refresh_dynamic()
 
-func _refresh() -> void:
-	UIKit.clear_children(self, _toast_layer)
-	_colors = Palette.current()
-	_build_ui()
-
-func _build_ui() -> void:
+func _build_shell() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 
@@ -101,7 +86,6 @@ func _build_ui() -> void:
 	add_child(root)
 
 	root.add_child(_build_top_bar())
-	root.add_child(_build_tab_bar())
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -115,24 +99,36 @@ func _build_ui() -> void:
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(margin)
 
-	match _tab:
-		"single":
-			margin.add_child(_build_single_tab())
-		"package":
-			margin.add_child(_build_package_tab())
-		_:
-			margin.add_child(_build_currency_tab())
+	_content = VBoxContainer.new()
+	_content.add_theme_constant_override("separation", 12)
+	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.add_child(_content)
 
-	# 뒤로가기 버튼 대신, 다른 화면과 같은 하단 탭바를 둔다. 상점은 그 자체로는
-	# 탭이 아니라서(꾸미기 화면 안의 링크로 들어옴) "꾸미기"를 활성으로 표시한다.
-	root.add_child(UIKit.build_bottom_tab_bar(_colors, "customize", _on_customize_pressed, _on_back_pressed, _on_settings_pressed))
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "shop", _on_customize_pressed, _on_back_pressed, _on_settings_pressed, Callable()))
+
+func _refresh_dynamic() -> void:
+	UIKit.clear_children(_pix_chip_slot)
+	_pix_chip_slot.add_child(UIKit.build_pix_chip(_colors, _pix_balance, 15))
+
+	UIKit.clear_children(_content)
+	_content.add_child(_build_section_label("무료로 픽 받기"))
+	_content.add_child(_build_watch_ad_card())
+	_content.add_child(UIKit.spacer(8))
+	_content.add_child(_build_section_label("픽 충전"))
+	_content.add_child(_build_pix_pack_grid())
+	_content.add_child(UIKit.spacer(8))
+	_content.add_child(_build_section_label("이용권"))
+	_content.add_child(_build_ad_removal_card())
+
+func _build_section_label(text: String) -> Label:
+	return UIKit.styled_label(text, _colors.text_primary, 14)
 
 func _build_top_bar() -> MarginContainer:
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right"]:
 		margin.add_theme_constant_override(side, 20)
-	margin.add_theme_constant_override("margin_top", 24)
-	margin.add_theme_constant_override("margin_bottom", 8)
+	UIKit.apply_safe_top_margin(margin, self)
+	margin.add_theme_constant_override("margin_bottom", 16)
 
 	var row := HBoxContainer.new()
 	margin.add_child(row)
@@ -141,85 +137,13 @@ func _build_top_bar() -> MarginContainer:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(title)
 
-	# 아직 못 받아왔으면(백엔드 미배포/요청 실패 포함) 숫자 대신 —가 나온다 —
-	# "0픽"이라고 거짓으로 보여주지 않기 위함(UIKit.build_pix_chip 참고).
-	row.add_child(UIKit.build_pix_chip(_colors, _pix_balance, 15))
+	_pix_chip_slot = HBoxContainer.new()
+	_pix_chip_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_pix_chip_slot)
 
 	return margin
 
-func _build_tab_bar() -> MarginContainer:
-	var outer_margin := MarginContainer.new()
-	for side in ["margin_left", "margin_right"]:
-		outer_margin.add_theme_constant_override(side, 20)
-	outer_margin.add_theme_constant_override("margin_bottom", 16)
-
-	var pill := PanelContainer.new()
-	pill.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 999))
-	outer_margin.add_child(pill)
-
-	var inner_margin := MarginContainer.new()
-	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		inner_margin.add_theme_constant_override(side, 4)
-	pill.add_child(inner_margin)
-
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
-	inner_margin.add_child(row)
-
-	for tab in TABS:
-		var active: bool = tab["id"] == _tab
-		var button := Button.new()
-		button.text = tab["label"]
-		button.focus_mode = Control.FOCUS_NONE
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size = Vector2(0, 36)
-		var bg: Color = _colors.accent if active else Color(0, 0, 0, 0)
-		var font_color: Color = _colors.text_oninverse if active else _colors.text_secondary
-		UIKit.apply_flat_button(button, bg, font_color, 999)
-		button.pressed.connect(_on_tab_selected.bind(tab["id"]))
-		row.add_child(button)
-
-	return outer_margin
-
-# ---------- 단품 탭 ----------
-
-func _build_single_tab() -> VBoxContainer:
-	var vbox := VBoxContainer.new()
-	vbox.add_child(UIKit.build_swatch_category(
-		_colors, "배경", CustomizePresets.BACKGROUNDS, SettingsManager.board_background_id, _on_background_selected, SWATCH_SIZE,
-		_owned_items, _on_swatch_purchase_requested
-	))
-	vbox.add_child(UIKit.build_swatch_category(
-		_colors, "채우기색", CustomizePresets.FILL_COLORS, SettingsManager.fill_color_id, _on_fill_selected, SWATCH_SIZE,
-		_owned_items, _on_swatch_purchase_requested
-	))
-	vbox.add_child(UIKit.build_swatch_category(
-		_colors, "비우기색", CustomizePresets.EMPTY_COLORS, SettingsManager.empty_color_id, _on_empty_selected, SWATCH_SIZE,
-		_owned_items, _on_swatch_purchase_requested
-	))
-	vbox.add_child(UIKit.build_swatch_category(
-		_colors, "글자색", CustomizePresets.FONT_COLORS, SettingsManager.font_color_id, _on_font_color_selected, SWATCH_SIZE - 4,
-		_owned_items, _on_swatch_purchase_requested
-	))
-	vbox.add_child(UIKit.build_icon_category(
-		_colors, "아바타 아이콘", CustomizePresets.AVATAR_ICONS, SettingsManager.avatar_icon_id, _on_avatar_icon_selected,
-		_owned_items, _on_swatch_purchase_requested
-	))
-	vbox.add_child(UIKit.build_font_category(
-		_colors, "폰트", CustomizePresets.FONTS, SettingsManager.font_id, _on_font_selected
-	))
-	vbox.add_child(UIKit.build_bgm_category(
-		_colors, "배경음악", CustomizePresets.BGM_TRACKS, SettingsManager.bgm_id, _on_bgm_selected
-	))
-	return vbox
-
-# ---------- 패키지 탭 ----------
-
-func _build_package_tab() -> VBoxContainer:
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
-	vbox.add_child(_build_ad_removal_card())
-	return vbox
+# ---------- 광고 제거 ----------
 
 # 활성 상태면 남은 기간을 보여주고 "연장 구매"로, 아니면 "구매"로 문구만
 # 바꾼다 — 둘 다 같은 sku로 IAPManager.purchase()를 부른다. 서버(handleVerifyPurchase)
@@ -240,6 +164,7 @@ func _build_ad_removal_card() -> PanelContainer:
 
 	var icon_wrap := PanelContainer.new()
 	icon_wrap.custom_minimum_size = Vector2(56, 56)
+	icon_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon_wrap.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_base, 14))
 	var icon_center := CenterContainer.new()
 	icon_wrap.add_child(icon_center)
@@ -263,12 +188,16 @@ func _build_ad_removal_card() -> PanelContainer:
 	var price_row := HBoxContainer.new()
 	var price_label := UIKit.styled_label(AD_REMOVAL_PRICE, _colors.text_primary, 14)
 	price_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	price_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	price_row.add_child(price_label)
 
 	var buy_button := Button.new()
 	buy_button.text = "연장 구매" if _ad_removed else "구매"
+	buy_button.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
 	buy_button.focus_mode = Control.FOCUS_NONE
-	UIKit.apply_flat_button(buy_button, _colors.accent, _colors.text_oninverse, 999)
+	# 이 버튼은 옆 가격 라벨이 남는 폭을 다 가져가서 글자 크기만큼만 좁아진다.
+	# 알약(999)인데 좌우 여백이 없으면 "구매" 두 글자가 테두리에 딱 붙는다.
+	UIKit.apply_flat_button(buy_button, _colors.accent, _colors.text_oninverse, 999, Color(0, 0, 0, 0), 0, 18)
 	buy_button.pressed.connect(_on_purchase_pressed.bind(AD_REMOVAL_SKU))
 	price_row.add_child(buy_button)
 	text_vbox.add_child(price_row)
@@ -279,22 +208,17 @@ func _days_left(expires_at: int) -> int:
 	var now := int(Time.get_unix_time_from_system())
 	return maxi(0, ceili(float(expires_at - now) / 86400.0))
 
-# ---------- 재화구매 탭 ----------
+# ---------- 픽 ----------
 
-func _build_currency_tab() -> VBoxContainer:
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
-	vbox.add_child(_build_watch_ad_card())
-
+func _build_pix_pack_grid() -> GridContainer:
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for pack in PIX_PACKS:
 		grid.add_child(_build_pix_card(pack))
-	vbox.add_child(grid)
-
-	return vbox
+	return grid
 
 # 광고 시청 보상(무료 50픽, 일 최대 2회 — pricing.xlsx 기준)은 AdManager가
 # 실제 플러그인으로 연동되기 전까진 항상 "준비 중" 토스트로 끝난다.
@@ -353,29 +277,10 @@ func _build_pix_card(pack: Dictionary) -> Button:
 	vbox.add_theme_constant_override("separation", 8)
 	inner_margin.add_child(vbox)
 
-	if pack["popular"]:
-		var badge_row := HBoxContainer.new()
-		badge_row.alignment = BoxContainer.ALIGNMENT_END
-		badge_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var badge := PanelContainer.new()
-		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		badge.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.accent, 999))
-		var badge_margin := MarginContainer.new()
-		badge_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		for side in ["margin_left", "margin_right"]:
-			badge_margin.add_theme_constant_override(side, 7)
-		for side in ["margin_top", "margin_bottom"]:
-			badge_margin.add_theme_constant_override(side, 2)
-		badge.add_child(badge_margin)
-		var badge_label := UIKit.styled_label("인기", _colors.text_oninverse, 10)
-		badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		badge_margin.add_child(badge_label)
-		badge_row.add_child(badge)
-		vbox.add_child(badge_row)
-
 	var icon_label := UIKit.styled_label("◆", _colors.accent, 22)
 	icon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	icon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIKit.pin_default_font(icon_label)
 	vbox.add_child(icon_label)
 
 	var amount_label := UIKit.styled_label(pack["amount"], _colors.text_primary, 15)
@@ -388,74 +293,50 @@ func _build_pix_card(pack: Dictionary) -> Button:
 	price_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(price_label)
 
+	# "인기" 알약은 **흐름 밖**에 겹쳐 띄운다. 예전엔 VBox 안의 한 줄이라 그
+	# 높이만큼 아래 내용(◆·수량·가격)을 밀어내서, 400픽 카드만 다른 셋과
+	# 세로 정렬이 어긋나 보였다. 앵커로 우상단에 붙이면 자리를 안 먹는다.
+	if pack["popular"]:
+		button.add_child(_build_popular_badge())
+
 	return button
+
+# 카드 우상단에 겹쳐 놓는 "인기" 표식. 레이아웃 흐름에 끼지 않도록 앵커로
+# 띄우고, 클릭은 아래 카드가 그대로 받도록 mouse_filter를 전부 IGNORE로 둔다.
+func _build_popular_badge() -> Control:
+	var wrap := Control.new()
+	wrap.anchor_right = 1.0
+	wrap.anchor_bottom = 1.0
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var badge := PanelContainer.new()
+	badge.anchor_left = 1.0
+	badge.anchor_right = 1.0
+	badge.offset_left = -52.0
+	badge.offset_top = 8.0
+	badge.offset_right = -10.0
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.accent, 999))
+	wrap.add_child(badge)
+
+	var badge_margin := MarginContainer.new()
+	badge_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["margin_left", "margin_right"]:
+		badge_margin.add_theme_constant_override(side, 7)
+	for side in ["margin_top", "margin_bottom"]:
+		badge_margin.add_theme_constant_override(side, 2)
+	badge.add_child(badge_margin)
+
+	var badge_label := UIKit.styled_label("인기", _colors.text_oninverse, 10)
+	badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_margin.add_child(badge_label)
+	return wrap
 
 # ---------- 공통 ----------
 
 func _show_toast(text: String) -> void:
 	UIKit.show_toast(_toast_layer, _colors, text, TOAST_SECONDS)
-
-func _on_tab_selected(id: String) -> void:
-	_tab = id
-	_refresh()
-
-func _on_background_selected(id: String) -> void:
-	SettingsManager.board_background_id = id
-	SettingsManager.save_settings()
-	_refresh()
-
-func _on_fill_selected(id: String) -> void:
-	SettingsManager.fill_color_id = id
-	SettingsManager.save_settings()
-	_refresh()
-
-func _on_empty_selected(id: String) -> void:
-	SettingsManager.empty_color_id = id
-	SettingsManager.save_settings()
-	_refresh()
-
-func _on_font_color_selected(id: String) -> void:
-	SettingsManager.font_color_id = id
-	SettingsManager.save_settings()
-	_refresh()
-
-func _on_avatar_icon_selected(id: String) -> void:
-	SettingsManager.avatar_icon_id = id
-	SettingsManager.save_settings()
-	_refresh()
-
-# 아직 못 산 프리미엄 색상/아이콘 스와치를 탭했을 때. price는 토스트 문구용일
-# 뿐 실제로 서버에 보내지 않는다 — 얼마를 깎을지는 항상 서버(PIX_ITEM_PRICES)
-# 가 정한다.
-func _on_swatch_purchase_requested(item_id: String, _price: int) -> void:
-	ShopClient.purchase_item(item_id)
-
-func _on_owned_items_fetched(items: Array) -> void:
-	_owned_items = items
-	_refresh()
-
-func _on_item_purchased(success: bool, item_id: String, already_owned: bool, balance: int) -> void:
-	if not success:
-		_show_toast("픽이 부족하거나 구매에 실패했어요.")
-		return
-	_pix_balance = balance
-	if not already_owned and not _owned_items.has(item_id):
-		_owned_items.append(item_id)
-		CustomizePresets.apply_purchased_item(item_id)
-		_show_toast("구매했어요!")
-	_refresh()
-
-func _on_font_selected(id: String) -> void:
-	SettingsManager.font_id = id
-	SettingsManager.save_settings()
-	SettingsManager.apply_font()
-	_refresh()
-
-func _on_bgm_selected(id: String) -> void:
-	SettingsManager.bgm_id = id
-	SettingsManager.save_settings()
-	MusicManager.refresh()
-	_refresh()
 
 func _on_purchase_pressed(sku: String) -> void:
 	IAPManager.purchase(sku)
@@ -476,26 +357,27 @@ func _on_purchase_verified(success: bool, balance: int) -> void:
 		# 광고 제거를 샀다면 balance는 안 바뀌지만(픽을 안 주는 상품) 만료일은
 		# 바뀌었을 것이므로 다시 받아온다.
 		ShopClient.fetch_entitlements(SettingsManager.uid)
-		_refresh()
+		_refresh_dynamic()
 	else:
 		_show_toast("구매 확인에 실패했어요. 잠시 후 다시 시도해주세요.")
 
 func _on_balance_fetched(balance: int) -> void:
 	_pix_balance = balance
-	_refresh()
+	_refresh_dynamic()
 
 func _on_entitlements_fetched(result: Dictionary) -> void:
 	_ad_removed = bool(result.get("ad_removed", false))
 	_ad_removed_until = int(result.get("ad_removed_until", 0) if result.get("ad_removed_until") != null else 0)
-	_refresh()
+	_refresh_dynamic()
 
 func _on_reward_claimed(pix_granted: int, balance: int) -> void:
 	if pix_granted > 0:
 		_pix_balance = balance
-		_refresh()
+		_refresh_dynamic()
 
 func _on_watch_ad_pressed() -> void:
-	AdManager.add_ad_count(30)
+	# game_over.gd와 같은 이유로 여기서도 add_ad_count()를 부르지 않는다 —
+	# 보상형 광고를 보러 온 순간에 전면광고를 먼저 띄우면 안 된다.
 	AdManager.show_rewarded_ad()
 
 # 광고 보상은 클라이언트가 직접 지급하지 않고 AdMob의 SSV 콜백으로만 서버에서
@@ -516,3 +398,9 @@ func _on_customize_pressed() -> void:
 
 func _on_settings_pressed() -> void:
 	get_tree().change_scene_to_file(SETTINGS_SCENE)
+
+# 안드로이드 하드웨어 뒤로가기. project.godot의 quit_on_go_back을 껐기 때문에
+# 화면마다 직접 받아야 한다(안 받으면 버튼이 먹통이 된다).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_on_back_pressed()

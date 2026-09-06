@@ -12,13 +12,6 @@ extends Control
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const DATE_TAB_COUNT := 7
 
-const DIFFICULTY_LABELS := {
-	SettingsManager.Difficulty.EASY: "쉬움",
-	SettingsManager.Difficulty.NORMAL: "보통",
-	SettingsManager.Difficulty.HARD: "어려움",
-	SettingsManager.Difficulty.CUSTOM: "커스텀",
-}
-
 enum LoadState { LOADING, LOADED, FAILED, UNCONFIGURED }
 
 var _colors: Dictionary
@@ -126,7 +119,7 @@ func _build_top_bar() -> MarginContainer:
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right"]:
 		margin.add_theme_constant_override(side, 20)
-	margin.add_theme_constant_override("margin_top", 24)
+	UIKit.apply_safe_top_margin(margin, self)
 	margin.add_theme_constant_override("margin_bottom", 8)
 
 	var row := HBoxContainer.new()
@@ -172,7 +165,7 @@ func _build_date_tab_bar() -> VBoxContainer:
 		var button := Button.new()
 		button.text = tab["label"]
 		button.focus_mode = Control.FOCUS_NONE
-		button.custom_minimum_size = Vector2(52, 36)
+		button.custom_minimum_size = Vector2(52, UIKit.MIN_TOUCH)
 		var bg: Color = _colors.accent if active else _colors.bg_surface
 		var font_color: Color = _colors.text_oninverse if active else _colors.text_secondary
 		UIKit.apply_flat_button(button, bg, font_color, 999, Color(0, 0, 0, 0) if active else _colors.grid_line, 0 if active else 1)
@@ -185,7 +178,7 @@ func _build_date_tab_bar() -> VBoxContainer:
 	subtitle_margin.add_theme_constant_override("margin_bottom", 10)
 	block.add_child(subtitle_margin)
 
-	var difficulty_label: String = DIFFICULTY_LABELS.get(_selected_tab()["difficulty"], "?")
+	var difficulty_label: String = SettingsManager.difficulty_label(_selected_tab()["difficulty"])
 	subtitle_margin.add_child(UIKit.styled_label("이 날의 난이도: %s" % difficulty_label, _colors.text_secondary, 11))
 
 	return block
@@ -251,10 +244,37 @@ func _build_entry_list(entries: Array) -> VBoxContainer:
 
 	return vbox
 
+# 상위 목록과 "내 기록" 사이의 구분. 예전엔 이름만 divider고 실제로는 4px짜리
+# 투명 여백이라, 순위가 #5에서 #127로 갑자기 튀는 게 그냥 다음 줄처럼 보였다.
+# 실선과 라벨을 넣어 "여기서부터는 따로"라는 걸 눈으로 알 수 있게 한다.
 func _build_divider() -> Control:
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 4)
-	return spacer
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	vbox.add_child(UIKit.spacer(6))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	vbox.add_child(row)
+
+	var left := ColorRect.new()
+	left.color = _colors.grid_line
+	left.custom_minimum_size = Vector2(0, 1)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(left)
+
+	var caption := UIKit.styled_label("내 기록", _colors.text_secondary, 10)
+	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(caption)
+
+	var right := ColorRect.new()
+	right.color = _colors.grid_line
+	right.custom_minimum_size = Vector2(0, 1)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(right)
+
+	return vbox
 
 func _build_entry_row(entry: Dictionary, is_me: bool) -> PanelContainer:
 	var panel := PanelContainer.new()
@@ -288,7 +308,7 @@ func _build_entry_row(entry: Dictionary, is_me: bool) -> PanelContainer:
 	if mistake_count > 0:
 		row.add_child(UIKit.styled_label("실수 %d" % mistake_count, _colors.text_secondary, 11))
 
-	row.add_child(UIKit.styled_label(_format_seconds(float(entry.get("elapsed_seconds", 0.0))), name_color, 14))
+	row.add_child(UIKit.styled_label(UIKit.format_seconds(float(entry.get("elapsed_seconds", 0.0))), name_color, 14))
 
 	# 내 기록엔 신고 버튼이 필요 없다. 자동 필터/조치는 없고 사람이 직접 확인하는
 	# 신고 큐에 쌓이기만 한다(backend/leaderboard/README.md 참고).
@@ -300,14 +320,13 @@ func _build_entry_row(entry: Dictionary, is_me: bool) -> PanelContainer:
 		report_button.add_theme_color_override("font_color", _colors.text_secondary)
 		report_button.add_theme_color_override("font_hover_color", _colors.danger)
 		report_button.add_theme_font_size_override("font_size", 11)
+		# 크기를 안 주면 글자(11px)에 딱 붙어 손끝으로 누르기 어렵다.
+		report_button.custom_minimum_size = Vector2(UIKit.MIN_TOUCH, UIKit.MIN_TOUCH)
 		report_button.pressed.connect(_on_report_pressed.bind(String(entry.get("uid", ""))))
 		row.add_child(report_button)
 
 	return panel
 
-func _format_seconds(seconds: float) -> String:
-	var total := int(seconds)
-	return "%02d:%02d" % [total / 60, total % 60]
 
 func _on_date_tab_selected(index: int) -> void:
 	_selected_index = index
@@ -327,3 +346,9 @@ func _show_toast(text: String) -> void:
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
+
+# 안드로이드 하드웨어 뒤로가기. project.godot의 quit_on_go_back을 껐기 때문에
+# 화면마다 직접 받아야 한다(안 받으면 버튼이 먹통이 된다).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_on_back_pressed()

@@ -8,13 +8,6 @@ extends Control
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const BUTTON_DELAY_SECONDS := 1.0
 
-const DIFFICULTY_LABELS := {
-	SettingsManager.Difficulty.EASY: "쉬움",
-	SettingsManager.Difficulty.NORMAL: "보통",
-	SettingsManager.Difficulty.HARD: "어려움",
-	SettingsManager.Difficulty.CUSTOM: "커스텀",
-}
-
 var _colors: Dictionary
 var _background: ColorRect
 var _card: PanelContainer
@@ -38,15 +31,28 @@ func _on_reward_claimed(pix_granted: int, _balance: int) -> void:
 	if pix_granted > 0:
 		_show_pix_toast(pix_granted)
 
+# 데일리 순위 제출 결과. **세 경우를 모두 알린다.**
+#
+# 예전엔 already_submitted일 때만 말하고 정상 제출은 침묵했다. 그런데 데일리를
+# 처음 깬 경우가 바로 그 침묵 경로라, 화면에도 데일리 표시가 없고 토스트도 없어서
+# "완성했는데 아무 일도 안 일어난다"가 됐다. 성공을 말하기로 한 이상 실패도
+# 말해야 한다 — 성공만 말하면 침묵이 "실패"와 "아직 응답 안 옴" 둘 다를 뜻하게
+# 되어 더 헷갈린다.
+#
 # already_submitted는 "요청은 성공했지만 오늘 이 데일리 점수는 이미 다른 시도로
 # 기록돼 있어서 반영되지 않았다"는 뜻이다(정상 완료는 매번 제출을 시도하고
 # 서버가 처음 것만 남기므로, 두 번째 이후 완료마다 뜬다 — 스팸이 아니라 매번
-# 정확한 사실이다). 네트워크 실패(success == false)는 조용히 넘어간다 — 데일리
-# 완료 자체는 이미 로컬에 기록됐고, 순위 제출은 원래도 "되면 좋고 안 되면 마는"
-# 수준의 보너스라 실패를 알려서 불안하게 만들 필요가 없다.
+# 정확한 사실이다).
+#
+# 기준선(오프셋)은 넘기지 않는다 — UIKit이 최대 3줄까지 알아서 쌓아주므로
+# 같은 화면에서는 같은 기준선을 써야 간격이 맞는다.
 func _on_submit_finished(success: bool, already_submitted: bool) -> void:
-	if success and already_submitted:
-		UIKit.show_toast(self, _colors, "오늘 순위는 이미 기록돼 있어요 — 이번 판은 반영되지 않아요.", 2.4, 150.0)
+	if not success:
+		UIKit.show_toast(self, _colors, "순위 제출에 실패했어요. 기록은 저장됐어요.", 2.4)
+	elif already_submitted:
+		UIKit.show_toast(self, _colors, "오늘 순위는 이미 기록돼 있어요 — 이번 판은 반영되지 않아요.", 2.4)
+	else:
+		UIKit.show_toast(self, _colors, "오늘의 순위에 기록됐어요!", 2.0)
 
 func _show_pix_toast(pix: int) -> void:
 	UIKit.show_toast(self, _colors, "픽 %d개 획득!" % pix, 2.0, 90.0, _colors.accent)
@@ -89,12 +95,20 @@ func _build_ui() -> void:
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(_title)
 
-	var subtitle := UIKit.styled_label("퍼즐을 완성했어요", _colors.text_secondary, 13)
+	# 데일리는 일반 게임과 다른 판이라는 걸 화면에서도 알 수 있어야 한다 —
+	# 예전엔 완료 화면이 완전히 동일해서 무엇을 깬 건지 구분이 안 됐다.
+	var subtitle_text := "오늘의 데일리 퍼즐을 완성했어요" if GameManager.is_daily_puzzle else "퍼즐을 완성했어요"
+	var subtitle := UIKit.styled_label(subtitle_text, _colors.text_secondary, 13)
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(subtitle)
 	_stagger_items.append(subtitle)
 
-	var time_row := _build_stat_row("완료 시간", _format_seconds(GameManager.elapsed_seconds))
+	if GameManager.is_daily_puzzle:
+		var daily_row := _build_stat_row("데일리", _daily_date_text())
+		vbox.add_child(daily_row)
+		_stagger_items.append(daily_row)
+
+	var time_row := _build_stat_row("완료 시간", UIKit.format_seconds(GameManager.elapsed_seconds))
 	vbox.add_child(time_row)
 	_stagger_items.append(time_row)
 
@@ -132,11 +146,19 @@ func _build_stat_row(label_text: String, value_text: String) -> HBoxContainer:
 	row.add_child(UIKit.styled_label(value_text, _colors.text_primary, 15))
 	return row
 
+# GameManager.daily_date는 "YYYYMMDD"(UTC 기준). 화면에는 "9월 5일"처럼 보여준다.
+# 값이 비었거나 형식이 이상하면 "오늘"로 물러선다 — 여기서 깨질 이유가 없다.
+func _daily_date_text() -> String:
+	var raw := GameManager.daily_date
+	if raw.length() != 8 or not raw.is_valid_int():
+		return "오늘"
+	return "%d월 %d일" % [int(raw.substr(4, 2)), int(raw.substr(6, 2))]
+
 func _build_history_text() -> String:
 	var difficulty := GameManager.current_difficulty
 	var mode := GameManager.current_mode
 	var stats := StatsManager.get_stats(difficulty, mode)
-	var difficulty_text: String = DIFFICULTY_LABELS.get(difficulty, "?")
+	var difficulty_text: String = SettingsManager.difficulty_label(difficulty)
 	var mode_text := "도전" if mode == GameManager.GameMode.CHALLENGE else "일반"
 	var best_seconds: float = stats["best_seconds"]
 	var average_seconds := StatsManager.get_average_seconds(difficulty, mode)
@@ -144,18 +166,9 @@ func _build_history_text() -> String:
 		difficulty_text,
 		mode_text,
 		stats["completions"],
-		_format_seconds_or_dash(best_seconds),
-		_format_seconds_or_dash(average_seconds),
+		UIKit.format_seconds_or_dash(best_seconds),
+		UIKit.format_seconds_or_dash(average_seconds),
 	]
-
-func _format_seconds_or_dash(seconds: float) -> String:
-	if seconds < 0.0:
-		return "-"
-	return _format_seconds(seconds)
-
-func _format_seconds(seconds: float) -> String:
-	var total := int(seconds)
-	return "%02d:%02d" % [total / 60, total % 60]
 
 # 레이아웃이 한 프레임 정렬을 마친 뒤(call_deferred) 실행해야 카드/제목의 실제
 # 크기를 기준으로 pivot_offset(확대 중심점)을 잡을 수 있다.
@@ -193,3 +206,9 @@ func _play_intro() -> void:
 
 func _on_back_to_main_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
+
+# 안드로이드 하드웨어 뒤로가기. project.godot의 quit_on_go_back을 껐기 때문에
+# 화면마다 직접 받아야 한다(안 받으면 버튼이 먹통이 된다).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_on_back_to_main_pressed()

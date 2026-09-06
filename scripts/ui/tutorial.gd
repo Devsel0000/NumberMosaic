@@ -33,7 +33,7 @@ const PAGES := [
 	{
 		"title": "칠하기와 지우기",
 		"body": "[b]칠하기[/b]로 정답 칸을 칠하고, [b]지우기[/b]로 정답이 아닌 칸을 지웁니다.",
-		"note": "지운 칸은 하얗게 남아서, 이미 확인한 칸과 아직 안 본 칸을 구분할 수 있어요.",
+		"note": "지운 칸은 하얗게 남아서, 이미 확인한 칸과 아직 안 본 칸을 구분할 수 있어요.\n[b]같은 도구로 그 칸을 한 번 더 누르면[/b] 원래 상태로 돌아갑니다 — 따로 지우개 도구가 없어요.",
 		"grid": [
 			"#_.",
 			"_#_",
@@ -44,7 +44,7 @@ const PAGES := [
 	{
 		"title": "메모로 가능성 표시",
 		"body": "확실하지 않은 칸은 [b]메모[/b]로 색을 칠해두세요.",
-		"note": "6가지 색으로 \"여기 아니면 저기\" 같은 후보를 표시해두면 생각의 폭이 넓어집니다.",
+		"note": "6가지 색으로 \"여기 아니면 저기\" 같은 후보를 표시해두면 생각의 폭이 넓어집니다.\n메모도 마찬가지로 [b]같은 색을 다시 누르면 지워집니다.[/b] 메모는 정답 판정에 들어가지 않아요.",
 		"grid": [
 			"0.1",
 			".#.",
@@ -65,6 +65,21 @@ const PAGES := [
 			Vector2i(1, 0): {"text": "3", "status": "danger"},
 			Vector2i(1, 1): {"text": "2", "status": "used"},
 		},
+	},
+	# 힌트 3종은 게임 화면에서 버튼의 툴팁으로만 설명돼 있었는데, 안드로이드
+	# 터치 환경에서는 툴팁이 아예 뜨지 않아 사실상 아무 설명이 없었다. 가격은
+	# 여기 적지 않는다 — 버튼에 이미 적혀 있고, CustomizePresets.HINTS와 서버
+	# 가격표가 바뀔 때 이 문구까지 같이 고쳐야 하는 중복을 만들지 않기 위함.
+	{
+		"title": "막히면 힌트",
+		"body": "풀다 막히면 게임 화면의 [b]힌트[/b] 버튼으로 픽을 써서 도움을 받을 수 있어요.",
+		"note": "[b]한 칸 보기[/b]는 고른 칸 하나를, [b]단서 하나 보기[/b]는 고른 단서의 주변 9칸을 정답대로 채웁니다. [b]단서 추가[/b]는 숨어 있던 단서 숫자를 보여줘요.\n가격은 버튼에 적혀 있고, 데일리 퍼즐에서는 힌트를 쓸 수 없습니다.",
+		"grid": [
+			"#_#",
+			"_#_",
+			"#_#",
+		],
+		"clues": {Vector2i(1, 1): {"text": "5", "status": "normal"}},
 	},
 ]
 
@@ -99,7 +114,7 @@ func _build_ui() -> void:
 	var margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right"]:
 		margin.add_theme_constant_override(side, 24)
-	margin.add_theme_constant_override("margin_top", 20)
+	UIKit.apply_safe_top_margin(margin, self)
 	margin.add_theme_constant_override("margin_bottom", 24)
 	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(margin)
@@ -110,7 +125,7 @@ func _build_ui() -> void:
 	margin.add_child(content)
 
 	# 마지막 장을 빼고는 "건너뛰기"를 둔다 — 이미 규칙을 아는 사람이 매번
-	# 네 장을 넘길 필요는 없다.
+	# 전부 넘길 필요는 없다.
 	var skip_row := HBoxContainer.new()
 	skip_row.alignment = BoxContainer.ALIGNMENT_END
 	var skip_button := Button.new()
@@ -245,3 +260,13 @@ func _on_finish_pressed() -> void:
 	SettingsManager.tutorial_completed = true
 	SettingsManager.save_settings()
 	get_tree().change_scene_to_file(MAIN_SCENE)
+
+# 안드로이드 하드웨어 뒤로가기. project.godot의 quit_on_go_back을 껐기 때문에
+# 화면마다 직접 받아야 한다(안 받으면 버튼이 먹통이 된다).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if _page > 0:
+			_page -= 1
+			_refresh()
+		else:
+			_on_finish_pressed()
