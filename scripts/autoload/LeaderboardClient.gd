@@ -95,6 +95,9 @@ func submit_score(puzzle_date: String, elapsed_seconds: float, mistake_count: in
 	if not is_configured():
 		submit_finished.emit(false, false)
 		return
+	# 내 기록이 올라가면 이 날짜 순위는 확실히 바뀐다. 캐시를 미리 버려서
+	# 완료 직후 리더보드를 열었을 때 옛 순위가 뜨지 않게 한다.
+	_invalidate_scores_cache(puzzle_date)
 	if _token == "" or _token_date != puzzle_date:
 		# 캐시된 토큰이 없다 — 보통 앱을 껐다 켜서 저장된 데일리 판을 이어간
 		# 경우다(LeaderboardClient는 토큰을 세이브 파일에 저장하지 않고
@@ -181,11 +184,31 @@ func _on_report_completed(result: int, response_code: int, _headers: PackedStrin
 	report_finished.emit(result == HTTPRequest.RESULT_SUCCESS and response_code == 200)
 
 # 난이도는 서버가 날짜에서 유도하므로 더 이상 보내지 않는다(응답에는 들어있다).
-func fetch_scores(date_str: String = "") -> void:
+# 날짜별 순위 결과 캐시. 리더보드 화면은 최근 7일을 탭으로 보여주는데, 탭을
+# 옮길 때마다 조회가 나갔다. **`GET /scores`의 요청 한도는 IP당 60초에 30회**라
+# (backend/leaderboard/wrangler.toml의 RATE_LIMITER_LENIENT) 탭을 오가며 날짜를
+# 비교하다 보면 실제로 429에 걸리고, 그러면 화면이 통째로 실패로 뜬다.
+# 공용 와이파이·통신사 NAT면 여러 사용자가 한 통을 나눠 써서 더 빨리 찬다.
+#
+# 지난 날짜는 이미 확정된 순위라 사실상 안 변하고, 오늘 것만 계속 갱신된다.
+# 그래서 캐시를 짧게(30초) 두고 그 안에서는 다시 묻지 않는다.
+var _scores_cache: Dictionary = {}
+var _scores_cached_at_ms: Dictionary = {}
+const SCORES_CACHE_MS := 30000
+
+# force가 true면 캐시를 무시한다(사용자가 직접 새로고침할 때 등).
+func fetch_scores(date_str: String = "", force: bool = false) -> void:
 	if not is_configured():
 		fetch_failed.emit()
 		return
 	var effective_date := date_str if date_str != "" else _today_string()
+	if not force and _scores_cache.has(effective_date):
+		var age: int = Time.get_ticks_msec() - int(_scores_cached_at_ms[effective_date])
+		if age < SCORES_CACHE_MS:
+			# 한 프레임 뒤에 보낸다 — 같은 프레임에 쏘면 아직 connect 하지 않은
+			# 호출부가 놓친다.
+			scores_fetched.emit.call_deferred(_scores_cache[effective_date])
+			return
 	var url := "%s/scores?date=%s&uid=%s&limit=%d" % [
 		BASE_URL, effective_date, SettingsManager.uid.uri_encode(), RESULT_LIMIT
 	]
@@ -197,6 +220,12 @@ func fetch_scores(date_str: String = "") -> void:
 	if err != OK:
 		fetch_failed.emit()
 		request.queue_free()
+
+# 내 점수를 올렸으면 그 날짜의 순위는 확실히 바뀌었다. 해당 날짜 캐시만 버려서
+# 다음 조회가 반드시 서버에 묻게 한다(다른 날짜 캐시는 그대로 둔다).
+func _invalidate_scores_cache(date_str: String) -> void:
+	_scores_cache.erase(date_str)
+	_scores_cached_at_ms.erase(date_str)
 
 func _on_submit_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray, request: HTTPRequest) -> void:
 	request.queue_free()
@@ -219,7 +248,12 @@ func _on_fetch_completed(result: int, response_code: int, _headers: PackedString
 	if parser.parse(body.get_string_from_utf8()) != OK or typeof(parser.data) != TYPE_DICTIONARY:
 		fetch_failed.emit()
 		return
-	scores_fetched.emit(parser.data)
+	var fetched: Dictionary = parser.data
+	var cache_key := String(fetched.get("date", ""))
+	if cache_key != "":
+		_scores_cache[cache_key] = fetched
+		_scores_cached_at_ms[cache_key] = Time.get_ticks_msec()
+	scores_fetched.emit(fetched)
 
 func _today_string() -> String:
 	var date := Time.get_date_dict_from_system(true)

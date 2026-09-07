@@ -94,6 +94,26 @@ var _balance_fetched_at_ms: int = 0
 # 실제로 낡은 값을 보여줄 일은 화면 밖에서 잔액이 바뀌었을 때뿐이다.
 const BALANCE_CACHE_MS := 60000
 
+# 소유 항목 / 이용권도 같은 이유로 캐시한다. 둘 다 **구매했을 때만 바뀌는 값**이라
+# 화면을 열 때마다 물어볼 이유가 없다.
+#
+# ⚠️ 서버 요청 한도가 실제 병목이다. 두 워커 모두 LENIENT = **IP당 60초에 30회**인데,
+# shop 쪽은 /balance · /entitlements · /reward-token · /owned-items가 **그 한 통을
+# 나눠 쓴다.** 캐시가 없으면 꾸미기(잔액+소유목록) → 상점(잔액+이용권) →
+# 홈(잔액) → 게임(잔액+토큰) 식으로 화면만 오가도 금방 30회에 닿고, 그다음엔
+# 429가 떨어져 화면이 통째로 "불러오지 못했어요"가 된다.
+# (공용 와이파이·통신사 NAT면 여러 사용자가 한 통을 나눠 쓴다 — 더 빨리 찬다.)
+var owned_items: Array = []
+var _owned_items_fetched_at_ms: int = 0
+var _owned_items_known: bool = false
+
+var entitlements: Dictionary = {}
+var _entitlements_fetched_at_ms: int = 0
+var _entitlements_known: bool = false
+
+const OWNED_CACHE_MS := 60000
+const ENTITLEMENTS_CACHE_MS := 60000
+
 # force가 true면 캐시를 무시하고 반드시 서버에 묻는다(상점 화면의 새로고침 등).
 func fetch_balance(uid: String, force: bool = false) -> void:
 	if not is_configured():
@@ -125,16 +145,23 @@ func _remember_balance(new_balance: int) -> void:
 	balance = new_balance
 	_balance_fetched_at_ms = Time.get_ticks_msec()
 
-func fetch_entitlements(uid: String) -> void:
+func fetch_entitlements(uid: String, force: bool = false) -> void:
 	if not is_configured():
 		return
+	if not force and _entitlements_known:
+		if Time.get_ticks_msec() - _entitlements_fetched_at_ms < ENTITLEMENTS_CACHE_MS:
+			entitlements_fetched.emit.call_deferred(entitlements)
+			return
 	_send_get("/entitlements?uid=%s" % uid.uri_encode(), func(result, code, _headers, body):
 		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 			request_failed.emit()
 			return
 		var data = _parse_json(body)
 		if typeof(data) == TYPE_DICTIONARY:
-			entitlements_fetched.emit(data)
+			entitlements = data
+			_entitlements_known = true
+			_entitlements_fetched_at_ms = Time.get_ticks_msec()
+			entitlements_fetched.emit(entitlements)
 		else:
 			request_failed.emit()
 	)
@@ -197,6 +224,9 @@ func verify_purchase(sku: String, purchase_token: String) -> void:
 		var data = _parse_json(resp_body)
 		if typeof(data) == TYPE_DICTIONARY and data.get("ok", false):
 			_remember_balance(int(data.get("balance", -1)))
+			# 이용권(광고 제거)을 샀을 수 있으므로 캐시를 버린다 — 다음 조회는
+			# 반드시 서버에 묻는다.
+			_entitlements_known = false
 			purchase_verified.emit(true, int(data.get("balance", 0)))
 		else:
 			purchase_verified.emit(false, 0)
@@ -221,6 +251,10 @@ func purchase_item(item_id: String) -> void:
 			return
 		if data.get("ok", false):
 			_remember_balance(int(data.get("balance", -1)))
+			# 방금 산 항목을 캐시에 바로 넣는다. 구매 응답이 곧 최신 상태라
+			# 여기서 반영하면 화면이 소유목록을 다시 물어볼 이유가 없다.
+			if _owned_items_known and not owned_items.has(item_id):
+				owned_items.append(item_id)
 			item_purchased.emit(true, item_id, bool(data.get("already_owned", false)), int(data.get("balance", 0)), "")
 		else:
 			# 실패 응답엔 balance가 없다. 0으로 흘려보내면 화면이 "픽 0개"라고
@@ -228,16 +262,23 @@ func purchase_item(item_id: String) -> void:
 			item_purchased.emit(false, item_id, false, -1, String(data.get("error", "purchase_failed")))
 	)
 
-func fetch_owned_items(uid: String) -> void:
+func fetch_owned_items(uid: String, force: bool = false) -> void:
 	if not is_configured():
 		return
+	if not force and _owned_items_known:
+		if Time.get_ticks_msec() - _owned_items_fetched_at_ms < OWNED_CACHE_MS:
+			owned_items_fetched.emit.call_deferred(owned_items)
+			return
 	_send_get("/owned-items?uid=%s" % uid.uri_encode(), func(result, code, _headers, body):
 		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 			request_failed.emit()
 			return
 		var data = _parse_json(body)
 		if typeof(data) == TYPE_DICTIONARY and data.has("items"):
-			owned_items_fetched.emit(data["items"])
+			owned_items = data["items"]
+			_owned_items_known = true
+			_owned_items_fetched_at_ms = Time.get_ticks_msec()
+			owned_items_fetched.emit(owned_items)
 		else:
 			request_failed.emit()
 	)
