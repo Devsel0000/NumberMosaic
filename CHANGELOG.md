@@ -79,9 +79,10 @@
   로그인은 선택이지 관문이 아니라 재촉하거나 겁주지 않는다. 상태는 툴팁이 아니라
   화면에 글자로 그린다(안드로이드에서 `tooltip_text`는 아예 안 뜬다).
 
-**아직 안 된 것:** `AccountManager.WEB_CLIENT_ID`가 비어 있다. Play Console의
-**게임 서버(웹 애플리케이션)** 클라이언트 ID를 넣어야 로그인이 시작된다. 비밀이
-아니라 앱에 박히는 값이다(시크릿은 서버 `wrangler secret`에만 있다).
+`AccountManager.WEB_CLIENT_ID`에 Play Console의 **게임 서버(웹 애플리케이션)**
+클라이언트 ID를 넣었다. 이 값은 비밀이 아니라 앱에 박히는 값이다 — 실제 교환에
+쓰는 시크릿은 서버 `wrangler secret`(`PGS_OAUTH_CLIENT_SECRET`)에만 있다.
+⚠️ **Android 클라이언트 ID가 아니라 웹 쪽이어야 한다.** 서버가 그 짝으로 교환한다.
 
 
 **2026-09-08 · PGS 플러그인 설치 — B단계 전제조건 전부 완료**

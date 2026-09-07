@@ -39,7 +39,7 @@ enum State {
 #
 # 비어 있으면 로그인을 아예 시도하지 않고 UNAVAILABLE로 둔다 — BASE_URL이 비면
 # 조용히 요청을 안 보내는 ShopClient/LeaderboardClient와 같은 태도다.
-const WEB_CLIENT_ID := ""
+const WEB_CLIENT_ID := "797135415063-555dapqorcde1ielmgugp27fg7pcbbq9.apps.googleusercontent.com"
 
 const TIMEOUT_SECONDS := 8.0
 
