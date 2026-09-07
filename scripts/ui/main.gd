@@ -99,7 +99,7 @@ func _build_ui() -> void:
 	content.add_child(UIKit.spacer())
 	content.add_child(_build_bottom_actions())
 
-	root.add_child(UIKit.build_bottom_tab_bar(_colors, "home", _on_customize_pressed, Callable(), _on_settings_pressed, _on_shop_pressed))
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "home", _on_customize_pressed, _on_shop_pressed, Callable(), _on_leaderboard_pressed, _on_settings_pressed))
 
 	# 프로필은 화면 이동이 아니라 목업처럼 모달로 뜬다 — 항상 최상단(다른 모든
 	# 자식보다 나중에 add_child)에 있어야 탭바 위까지 덮을 수 있다.

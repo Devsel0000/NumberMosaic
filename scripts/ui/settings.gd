@@ -10,6 +10,7 @@ const MAIN_SCENE := "res://scenes/Main.tscn"
 const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
 const SHOP_SCENE := "res://scenes/Shop.tscn"
 const TUTORIAL_SCENE := "res://scenes/Tutorial.tscn"
+const LEADERBOARD_SCENE := "res://scenes/Leaderboard.tscn"
 
 signal _confirm_resolved(result: bool)
 
@@ -72,7 +73,7 @@ func _build_ui() -> void:
 	content.add_child(_build_action_row("게임 방법 다시 보기", "단서 읽는 법과 도구 사용법을 다시 봅니다.", "보기", _on_tutorial_pressed))
 
 	# 뒤로가기 버튼 대신, 다른 화면과 같은 하단 탭바를 둔다(항상 떠 있는 내비게이션).
-	root.add_child(UIKit.build_bottom_tab_bar(_colors, "settings", _on_customize_pressed, _on_back_pressed, Callable(), _on_shop_pressed))
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "settings", _on_customize_pressed, _on_shop_pressed, _on_back_pressed, _on_leaderboard_pressed, Callable()))
 
 func _build_top_bar() -> MarginContainer:
 	var margin := MarginContainer.new()
@@ -355,6 +356,9 @@ func _on_shop_pressed() -> void:
 
 func _on_customize_pressed() -> void:
 	get_tree().change_scene_to_file(CUSTOMIZE_SCENE)
+
+func _on_leaderboard_pressed() -> void:
+	get_tree().change_scene_to_file(LEADERBOARD_SCENE)
 
 func _on_custom_toggle_pressed(pressed: bool) -> void:
 	if pressed:

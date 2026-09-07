@@ -750,14 +750,21 @@ static func build_purchase_confirm_bar(
 
 	return panel
 
-# 메인/설정/꾸미기/상점이 전부 같이 쓰는 하단 탭바(꾸미기/상점/홈/설정).
-# active_tab은 "customize"/"shop"/"home"/"settings" 중 하나. 각 on_* 콜백이
-# Callable()(무효)이면 그 탭은 눌러도 아무 일 없다(자기 자신 탭).
+# 메인/설정/꾸미기/상점/리더보드가 전부 같이 쓰는 하단 탭바
+# (꾸미기 · 상점 · 홈 · 리더보드 · 설정). active_tab은 "customize"/"shop"/"home"/
+# "leaderboard"/"settings" 중 하나. 각 on_* 콜백이 Callable()(무효)이면 그 탭은
+# 눌러도 아무 일 없다(자기 자신 탭).
 #
 # 예전엔 탭이 셋(꾸미기/홈/설정)이라 상점이 자기 탭 없이 "꾸미기"를 활성으로
 # 표시했다. 상점을 재화 전용으로 갈라낸 뒤로는 그게 거짓말이 됐고, 진입로도
 # 꾸미기 안의 "픽 충전" 하나뿐이라 너무 깊었다.
-static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_customize: Callable, on_home: Callable, on_settings: Callable, on_shop: Callable = Callable()) -> PanelContainer:
+# 리더보드도 같은 이유로 탭이 됐다 — 탭바가 아예 없어서 나가는 길이 "메인으로"
+# 하나뿐이었다. 홀수 개가 되면서 "홈"이 정중앙에 오는 건 덤이다.
+#
+# ⚠️ **인자 순서는 화면에 보이는 탭 순서와 같게 유지할 것.** 전부 Callable이라
+# 순서를 틀려도 파서가 못 잡고, 엉뚱한 탭으로 이동하는 버그가 조용히 생긴다.
+# 기본값을 두지 않는 것도 같은 이유다 — 인자를 빠뜨리면 파서가 잡아준다.
+static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_customize: Callable, on_shop: Callable, on_home: Callable, on_leaderboard: Callable, on_settings: Callable) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := panel_style(colors.bg_surface, 0)
 	style.border_width_top = 1
@@ -776,6 +783,7 @@ static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_cust
 	row.add_child(_build_tab_item(colors, "꾸미기", active_tab == "customize", on_customize))
 	row.add_child(_build_tab_item(colors, "상점", active_tab == "shop", on_shop))
 	row.add_child(_build_tab_item(colors, "홈", active_tab == "home", on_home))
+	row.add_child(_build_tab_item(colors, "리더보드", active_tab == "leaderboard", on_leaderboard))
 	row.add_child(_build_tab_item(colors, "설정", active_tab == "settings", on_settings))
 
 	return panel

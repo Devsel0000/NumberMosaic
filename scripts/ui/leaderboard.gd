@@ -10,6 +10,9 @@ extends Control
 # 고를 필요가 없다. 대신 최근 7일 중 어느 날짜를 볼지 탭으로 고른다.
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
+const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
+const SHOP_SCENE := "res://scenes/Shop.tscn"
+const SETTINGS_SCENE := "res://scenes/Settings.tscn"
 const DATE_TAB_COUNT := 7
 
 enum LoadState { LOADING, LOADED, FAILED, UNCONFIGURED }
@@ -114,6 +117,10 @@ func _build_ui() -> void:
 	scroll.add_child(margin)
 
 	margin.add_child(_build_content())
+
+	# 하단 탭바는 root의 마지막 자식. 위의 ScrollContainer가 SIZE_EXPAND_FILL이라
+	# 남는 높이를 다 먹고, 탭바는 자기 높이만큼만 차지하며 바닥에 붙는다.
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "leaderboard", _on_customize_pressed, _on_shop_pressed, _on_back_pressed, Callable(), _on_settings_pressed))
 
 func _build_top_bar() -> MarginContainer:
 	var margin := MarginContainer.new()
@@ -346,6 +353,15 @@ func _show_toast(text: String) -> void:
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
+
+func _on_customize_pressed() -> void:
+	get_tree().change_scene_to_file(CUSTOMIZE_SCENE)
+
+func _on_shop_pressed() -> void:
+	get_tree().change_scene_to_file(SHOP_SCENE)
+
+func _on_settings_pressed() -> void:
+	get_tree().change_scene_to_file(SETTINGS_SCENE)
 
 # 안드로이드 하드웨어 뒤로가기. project.godot의 quit_on_go_back을 껐기 때문에
 # 화면마다 직접 받아야 한다(안 받으면 버튼이 먹통이 된다).
