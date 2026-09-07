@@ -29,7 +29,7 @@ const CELL_MAX_SIZE := 46
 # 칸 안쪽 여백(논리px = dp). 클루 숫자가 칸 모서리에 닿지 않게 하는 고정 여백이다.
 # 칸 크기는 격자 크기와 화면에 따라 변하지만 이 여백은 변하지 않는다 — 20x20처럼
 # 칸이 가장 작을 때도 글자와 테두리 사이가 눈에 보이게 하려는 것.
-const CELL_TEXT_PADDING := 6
+const CELL_TEXT_PADDING := 5
 # 글자 크기 상한/하한. 상한이 없으면 5x5에서 숫자가 칸을 가득 채워 우스꽝스럽고,
 # 하한이 없으면 20x20에서 읽을 수 없게 된다(격자는 핀치 줌으로 확대할 수 있다).
 const CELL_FONT_MIN := 8
@@ -107,7 +107,9 @@ var _grid_home_position := Vector2.ZERO
 
 # ---------- 힌트 ----------
 # -1이면 아직 안 받아옴(잔액 표시/힌트 버튼 활성화 여부를 섣불리 정하지 않기 위함).
-var _pix_balance: int = -1
+# 초기값은 ShopClient의 마지막 확인값. -1(모름)로 시작하면 화면을 넘길 때마다
+# 잔액이 "—"로 깜빡였다가 응답이 와서 채워진다.
+var _pix_balance: int = ShopClient.balance
 var _hint_buttons: Dictionary = {}  # hint_id -> Button
 # 힌트 트레이 안의 픽 잔액 칩 자리(데일리 퍼즐에서는 트레이 자체가 없어 null).
 var _pix_chip_slot: HBoxContainer

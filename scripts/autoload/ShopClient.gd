@@ -78,19 +78,52 @@ func _parse_json(body: PackedByteArray) -> Variant:
 		return null
 	return parser.data
 
-func fetch_balance(uid: String) -> void:
+# 마지막으로 확인한 픽 잔액. **-1은 "아직 모름"**이고 0과 구분해야 한다
+# (0으로 표시하면 거짓말이 된다 — CLAUDE.md 참고).
+#
+# 이 값이 있어야 화면을 넘길 때마다 잔액이 "—"로 깜빡이지 않는다. 예전엔 캐시가
+# 없어서 홈·꾸미기·게임·상점 네 화면이 각자 _ready()에서 서버를 부르고, 응답이
+# 올 때까지 -1을 그대로 보여줬다. 화면을 넘길 때마다 요청이 나가고 매번 깜빡였다.
+var balance: int = -1
+
+# 잔액을 마지막으로 서버에서 받아온 시각(ms). 아래 캐시 유효시간과 같이 쓴다.
+var _balance_fetched_at_ms: int = 0
+
+# 이 시간 안에는 다시 묻지 않는다. 잔액이 바뀌는 경로(구매/힌트/보상)는 전부
+# 응답에 새 잔액이 실려 오므로 그때 캐시를 갱신한다 — 즉 이 창을 늘려도
+# 실제로 낡은 값을 보여줄 일은 화면 밖에서 잔액이 바뀌었을 때뿐이다.
+const BALANCE_CACHE_MS := 60000
+
+# force가 true면 캐시를 무시하고 반드시 서버에 묻는다(상점 화면의 새로고침 등).
+func fetch_balance(uid: String, force: bool = false) -> void:
 	if not is_configured():
 		return
+	if not force and balance >= 0:
+		var age := Time.get_ticks_msec() - _balance_fetched_at_ms
+		if age < BALANCE_CACHE_MS:
+			# 요청은 건너뛰되, 구독자가 값을 받을 수 있게 신호는 보낸다.
+			# 지금 프레임에 바로 쏘면 아직 connect 하지 않은 호출부가 놓치므로
+			# 한 프레임 뒤로 미룬다.
+			balance_fetched.emit.call_deferred(balance)
+			return
 	_send_get("/balance?uid=%s" % uid.uri_encode(), func(result, code, _headers, body):
 		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 			request_failed.emit()
 			return
 		var data = _parse_json(body)
 		if typeof(data) == TYPE_DICTIONARY and data.has("balance"):
-			balance_fetched.emit(int(data["balance"]))
+			_remember_balance(int(data["balance"]))
+			balance_fetched.emit(balance)
 		else:
 			request_failed.emit()
 	)
+
+# 잔액이 실려 온 모든 응답이 여기를 거친다. 한 곳에서만 쓰면 캐시가 어긋나지 않는다.
+func _remember_balance(new_balance: int) -> void:
+	if new_balance < 0:
+		return
+	balance = new_balance
+	_balance_fetched_at_ms = Time.get_ticks_msec()
 
 func fetch_entitlements(uid: String) -> void:
 	if not is_configured():
@@ -141,6 +174,7 @@ func claim_reward(reward_type: String, difficulty: SettingsManager.Difficulty) -
 			return
 		var data = _parse_json(resp_body)
 		if typeof(data) == TYPE_DICTIONARY and data.has("ok"):
+			_remember_balance(int(data.get("balance", -1)))
 			reward_claimed.emit(int(data.get("pix_granted", 0)), int(data.get("balance", 0)))
 		else:
 			request_failed.emit()
@@ -162,6 +196,7 @@ func verify_purchase(sku: String, purchase_token: String) -> void:
 			return
 		var data = _parse_json(resp_body)
 		if typeof(data) == TYPE_DICTIONARY and data.get("ok", false):
+			_remember_balance(int(data.get("balance", -1)))
 			purchase_verified.emit(true, int(data.get("balance", 0)))
 		else:
 			purchase_verified.emit(false, 0)
@@ -185,6 +220,7 @@ func purchase_item(item_id: String) -> void:
 			item_purchased.emit(false, item_id, false, -1, "network")
 			return
 		if data.get("ok", false):
+			_remember_balance(int(data.get("balance", -1)))
 			item_purchased.emit(true, item_id, bool(data.get("already_owned", false)), int(data.get("balance", 0)), "")
 		else:
 			# 실패 응답엔 balance가 없다. 0으로 흘려보내면 화면이 "픽 0개"라고
@@ -226,6 +262,7 @@ func spend_pix(hint_reason: String) -> void:
 			pix_spent.emit(false, hint_reason, false, 0, "network_error")
 			return
 		if data.get("ok", false):
+			_remember_balance(int(data.get("balance", -1)))
 			pix_spent.emit(true, hint_reason, bool(data.get("already_spent", false)), int(data.get("balance", 0)), "")
 		else:
 			pix_spent.emit(false, hint_reason, false, int(data.get("balance", 0)), String(data.get("error", "unknown")))

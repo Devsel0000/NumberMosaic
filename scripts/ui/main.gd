@@ -46,7 +46,9 @@ var _custom_ratio_draft: float = 0.55
 # 화면을 통째로 다시 그려도 살아남아야 하는 토스트 전용 레이어.
 var _toast_layer: CanvasLayer
 # 픽 잔액. -1이면 아직 못 받아옴(칩에 숫자 대신 —가 나온다).
-var _pix_balance: int = -1
+# 초기값은 ShopClient의 마지막 확인값. -1(모름)로 시작하면 화면을 넘길 때마다
+# 잔액이 "—"로 깜빡였다가 응답이 와서 채워진다.
+var _pix_balance: int = ShopClient.balance
 
 func _ready() -> void:
 	_toast_layer = CanvasLayer.new()
@@ -244,7 +246,9 @@ func _build_bottom_actions() -> VBoxContainer:
 		var continue_button := _build_card_button(
 			"이어하기", _continue_subtitle(saved),
 			_colors.bg_surface, _colors.text_primary, _colors.text_secondary,
-			_colors.grid_line, 1, 999
+			# 알약(999)이 아니라 둥근 네모(16). 두 줄(제목 + 부제)이 들어가는 카드라
+			# 완전한 알약으로 두면 높이에 비해 모서리가 과하게 둥글어 보인다.
+			_colors.grid_line, 1, 16
 		)
 		continue_button.pressed.connect(_on_continue_pressed)
 		vbox.add_child(continue_button)

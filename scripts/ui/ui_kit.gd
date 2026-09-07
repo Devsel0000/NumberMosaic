@@ -817,49 +817,38 @@ static func style_slider(slider: HSlider, colors: Dictionary) -> void:
 	slider.add_theme_stylebox_override("grabber_area", filled)
 	slider.add_theme_stylebox_override("grabber_area_highlight", filled)
 
-	# 손잡이. MIN_TOUCH의 절반이라 손가락으로 잡을 만하면서 줄을 덮지 않는다.
-	var grabber := _circle_texture(colors.accent, 22)
+	# 손잡이는 알약(캡슐) 모양. 세로로 길어서 줄을 덮지 않으면서 손가락으로 잡기 쉽다.
+	var grabber := _pill_texture(colors.accent, 14, 24)
 	slider.add_theme_icon_override("grabber", grabber)
 	slider.add_theme_icon_override("grabber_highlight", grabber)
 	slider.add_theme_icon_override("grabber_disabled", grabber)
 
-# 지정한 색의 원 텍스처. 슬라이더 손잡이처럼 이미지 에셋 없이 도형만 필요한 곳에 쓴다.
-static func _circle_texture(color: Color, size: int) -> ImageTexture:
-	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	image.fill(Color(0, 0, 0, 0))
-	var radius := size / 2.0
-	for y in size:
-		for x in size:
-			var dx := x + 0.5 - radius
-			var dy := y + 0.5 - radius
-			if dx * dx + dy * dy <= radius * radius:
-				image.set_pixel(x, y, color)
+# 알약(캡슐) 모양 텍스처. 이미지 에셋 없이 도형만 필요한 곳에 쓴다.
+# width == height면 원이 된다.
+#
+# ⚠️ 픽셀을 켜고 끄는 식으로 그리면(경계에서 alpha가 0 아니면 1) 곡선이 계단처럼
+# 우툴두툴하게 보인다. 실제로 그렇게 만들었다가 "원이 깨져 보인다"는 지적을 받았다.
+# 경계에서 1px에 걸쳐 alpha를 갈아 끼워야(안티에일리어싱) 매끄럽다.
+static func _pill_texture(color: Color, width: int, height: int) -> ImageTexture:
+	var image := Image.create(width, height, false, Image.FORMAT_RGBA8)
+	image.fill(Color(color.r, color.g, color.b, 0.0))
+	var radius: float = minf(float(width), float(height)) / 2.0
+	# 캡슐의 중심선. 원이면 두 점이 같은 자리가 된다.
+	var a := Vector2(radius, radius)
+	var b := Vector2(float(width) - radius, float(height) - radius)
+	var ab := b - a
+	var ab_len_sq := ab.length_squared()
+	for y in height:
+		for x in width:
+			var p := Vector2(float(x) + 0.5, float(y) + 0.5)
+			var t := 0.0
+			if ab_len_sq > 0.0:
+				t = clampf((p - a).dot(ab) / ab_len_sq, 0.0, 1.0)
+			var d: float = p.distance_to(a + ab * t) - radius
+			var alpha := clampf(0.5 - d, 0.0, 1.0)
+			if alpha > 0.0:
+				image.set_pixel(x, y, Color(color.r, color.g, color.b, alpha))
 	return ImageTexture.create_from_image(image)
-
-# 입력창을 앱 팔레트에 맞춘다. 엔진 기본 테마는 어두운 회색 배경 + 각진 테두리라
-# 이 앱(크림/흰 카드 + 둥근 모서리)에서 혼자 튄다.
-static func apply_line_edit_style(line_edit: LineEdit, colors: Dictionary) -> void:
-	line_edit.add_theme_color_override("font_color", colors.text_primary)
-	line_edit.add_theme_color_override("font_placeholder_color", colors.text_secondary)
-	line_edit.add_theme_color_override("caret_color", colors.accent)
-	line_edit.add_theme_color_override("selection_color", Color(colors.accent.r, colors.accent.g, colors.accent.b, 0.28))
-	line_edit.custom_minimum_size = Vector2(0, MIN_TOUCH)
-
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = colors.bg_base
-	normal.set_corner_radius_all(10)
-	normal.set_border_width_all(1)
-	normal.border_color = colors.grid_line
-	normal.content_margin_left = 12
-	normal.content_margin_right = 12
-	line_edit.add_theme_stylebox_override("normal", normal)
-	line_edit.add_theme_stylebox_override("read_only", normal)
-
-	# 포커스 상태는 테두리만 accent로 — 배경까지 바뀌면 입력 중에 글자가 튀어 보인다.
-	var focus := normal.duplicate() as StyleBoxFlat
-	focus.border_color = colors.accent
-	focus.set_border_width_all(2)
-	line_edit.add_theme_stylebox_override("focus", focus)
 
 static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_customize: Callable, on_shop: Callable, on_home: Callable, on_leaderboard: Callable, on_settings: Callable) -> PanelContainer:
 	var panel := PanelContainer.new()

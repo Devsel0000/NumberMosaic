@@ -64,7 +64,9 @@ var _deleting_skins: bool = false
 # 다른 기기로 이미 산 걸 이 기기에서도 바로 보여줄 수 있게).
 var _owned_items: Array = []
 # 픽 잔액. -1이면 아직 못 받아옴(칩에 숫자 대신 —가 나온다).
-var _pix_balance: int = -1
+# 초기값은 ShopClient의 마지막 확인값. -1(모름)로 시작하면 화면을 넘길 때마다
+# 잔액이 "—"로 깜빡였다가 응답이 와서 채워진다.
+var _pix_balance: int = ShopClient.balance
 
 # 지금 열려 있는 팝업의 카테고리 키("" = 닫힘).
 var _open_category: String = ""

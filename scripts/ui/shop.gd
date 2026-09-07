@@ -39,7 +39,9 @@ const AD_REMOVAL_DAYS := 30
 var _colors: Dictionary
 # -1이면 "아직 안 불러옴"(칩에 숫자 대신 —가 나온다) — ShopClient가 배포 안
 # 됐거나 요청이 실패해도 "0픽"이라고 거짓으로 보여주지 않기 위함.
-var _pix_balance: int = -1
+# 초기값은 ShopClient의 마지막 확인값. -1(모름)로 시작하면 화면을 넘길 때마다
+# 잔액이 "—"로 깜빡였다가 응답이 와서 채워진다.
+var _pix_balance: int = ShopClient.balance
 # 광고 제거 활성 여부/만료 시각(unix seconds). fetch_entitlements()로 받아온다.
 var _ad_removed: bool = false
 var _ad_removed_until: int = 0
@@ -387,7 +389,7 @@ func _on_watch_ad_pressed() -> void:
 # 잠시 뒤 잔액을 다시 조회해서 반영됐는지 확인한다.
 func _on_ad_watch_finished() -> void:
 	await get_tree().create_timer(3.0).timeout
-	ShopClient.fetch_balance(SettingsManager.uid)
+	ShopClient.fetch_balance(SettingsManager.uid, true)
 
 func _on_ad_watch_failed(_reason: String) -> void:
 	_show_toast("광고 기능은 아직 준비 중이에요.")
