@@ -27,6 +27,12 @@ Thumbs.db
 *.swp
 
 # Build/export output
+# APK/AAB는 경로와 무관하게 제외한다. 내보내기 경로를 build/ 밖으로 바꾸는 순간
+# 145MB짜리 산출물이 저장소에 들어가기 때문이다(실제로 한 번 그랬다).
+*.apk
+*.aab
+*.apk.idsig
+*.aab.idsig
 build/
 export/
 android/build/

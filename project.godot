@@ -37,7 +37,10 @@ window/size/viewport_height=960
 window/energy_saving/keep_screen_on=false
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation="portrait"
+; DisplayServer.ScreenOrientation enum(정수). 1 = SCREEN_PORTRAIT.
+; Godot 3에서는 "portrait" 같은 문자열이었지만 4에서는 정수 enum이라,
+; 문자열을 두면 파싱에 실패해 기본값 0(=가로)으로 떨어진다. 따옴표를 붙이지 말 것.
+window/handheld/orientation=1
 
 [rendering]
 
