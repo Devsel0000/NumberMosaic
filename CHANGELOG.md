@@ -20,6 +20,62 @@
 
 ## 미출시 (작업 중)
 
+**2026-09-08 · AdMob 연동 — 스텁을 실제 구현으로**
+
+플러그인은 [poingstudios/godot-admob-plugin](https://github.com/poingstudios/godot-admob-plugin)
+**v5.0.0**(`addons/admob/`). 고른 이유는 셋이다:
+
+- Godot **4.6.1**용 안드로이드 템플릿이 릴리스에 있다.
+- **SSV `custom_data`를 지원한다**(`ServerSideVerificationOptions`). 우리 서버가
+  지급 대상을 아는 유일한 경로라 이게 없으면 후보에서 탈락이다.
+- ⚠️ **순정 안드로이드 빌드 템플릿 위에 얹힌다.** 템플릿을 갈아끼우는 AdMob
+  플러그인도 있는데, 그런 걸 쓰면 같은 템플릿을 쓰는 **PGS 플러그인이 깨진다.**
+  플러그인을 바꿀 일이 생기면 이 조건을 먼저 확인할 것.
+
+- **[scripts/autoload/AdManager.gd](./scripts/autoload/AdManager.gd)** — 스텁을
+  실제 구현으로 교체. 페이싱(adcount)·이용권 캐시 로직은 그대로 두고 광고를
+  띄우는 부분만 바꿨다.
+  - ⚠️ **`on_user_earned_reward`에서 픽을 직접 더하지 않는다.** 클라이언트가 "광고
+    봤다"고 보고하는 걸 믿으면 조작이 너무 쉬워서, 지급은 AdMob이 서버로 직접
+    호출하는 SSV에서만 이뤄진다. 이 매니저는 "끝까지 봤다"는 신호만 올리고 잔액은
+    `shop.gd`가 3초 뒤 서버에 다시 물어 반영한다. **여기서 픽을 더하도록 고치면
+    `a3e1d45`에서 막아둔 재화 조작 구멍이 그대로 다시 열린다.**
+  - ⚠️ **광고를 띄우기 직전 `custom_data`에 `SettingsManager.uid`를 싣는다.** 서버가
+    지급 대상을 아는 방법이 이것뿐이다(`handleAdmobSsv`). 빠뜨리면 광고는 정상으로
+    보이는데 픽만 안 들어오고 서버엔 `missing_custom_data`만 남는다. 계정에
+    연결됐으면 이 값이 계정 id, 아니면 기기 uid다 — 계산 속성이라 자동으로 맞는다.
+  - 닫힘/실패 콜백에서 반드시 `destroy()`를 부른다. 안 하면 네이티브 메모리가 샌다.
+  - 광고는 **미리 받아둔다**(초기화 직후 + 닫힐 때마다). 버튼을 누른 뒤 로드하면
+    몇 초를 기다려야 한다. 아직 안 받아졌으면 기다리게 하지 않고 `not_ready`로
+    끝내고 다시 받아둔다 — 기다리게 하면 사용자는 버튼이 먹통이 된 걸로 본다.
+  - ⚠️ `TEST_DEVICE_IDS`에 **개발 기기를 반드시 넣을 것.** 자기 앱의 실제 광고를
+    보거나 누르면 무효 트래픽으로 **AdMob 계정이 정지될 수 있다.** 구글이 공개한
+    테스트 *광고 단위*를 쓰는 방법도 있지만, 그 단위는 구글 것이라 **우리 SSV
+    콜백 URL이 등록돼 있지 않아 픽이 지급되지 않는다** — 그래서 우리 광고 단위 +
+    테스트 기기 등록 쪽을 쓴다.
+
+- **[scripts/ui/shop.gd](./scripts/ui/shop.gd) /
+  [scripts/ui/game_over.gd](./scripts/ui/game_over.gd)** — 광고 실패 문구를 사유별로
+  나눴다(`_ad_failure_message`). 예전엔 어떤 실패든 "준비 중"이라고 했는데, 플러그인을
+  붙인 뒤로는 그게 거짓말이 된다 — 광고가 아직 안 불러와진 것뿐인 경우와 정말로
+  기능이 없는 경우를 사용자가 구분할 수 없다.
+
+- **[project.godot](./project.godot)** — AdMob 플러그인 활성화.
+
+**아직 안 된 것 (없으면 광고가 안 뜬다):**
+1. `AdManager.REWARDED_AD_UNIT_ID` / `INTERSTITIAL_AD_UNIT_ID`가 비어 있다.
+   AdMob 콘솔의 광고 단위 ID(`ca-app-pub-…/…`, 슬래시 쪽).
+2. 프로젝트 설정 > Admob > Android에 **앱 ID**(`ca-app-pub-…~…`, 물결 쪽)를 넣어야
+   한다. 광고 단위 ID와 다른 값이다.
+3. EEA 사용자용 **UMP 동의 화면**(GDPR)이 없다. AdMob 정책상 필요하다.
+
+⚠️ **런타임 미검증** — 이 환경에 Godot이 없다(CLAUDE.md). 정적으로 확인한 것은
+플러그인 클래스 17개가 실제로 `addons/admob/gdscript/`에 존재하는지, 메서드
+시그니처(`RewardedAdLoader.load`, `RewardedAd.set_server_side_verification_options`,
+`InterstitialAd.show`, `RequestConfiguration.test_device_ids`)가 맞는지, 들여쓰기가
+탭인지까지다.
+
+
 **2026-09-08 · 계정 시스템 B단계 (1~3): 신원 분리 + 자동 로그인 + 설정 화면**
 
 [docs/account-plan.md](./docs/account-plan.md) 8절 B의 6·7·8번. 충돌 선택 화면(9번)은

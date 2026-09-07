@@ -391,8 +391,20 @@ func _on_ad_watch_finished() -> void:
 	await get_tree().create_timer(3.0).timeout
 	ShopClient.fetch_balance(SettingsManager.uid, true)
 
-func _on_ad_watch_failed(_reason: String) -> void:
-	_show_toast("광고 기능은 아직 준비 중이에요.")
+# 광고 실패 사유를 사람 말로 바꾼다. 예전엔 어떤 실패든 "준비 중"이라고 했는데,
+# 플러그인을 붙인 뒤로는 그게 거짓말이 된다 — 광고가 준비돼 있는데 아직 안
+# 불러와졌을 뿐인 경우와, 정말로 기능이 없는 경우를 사용자가 구분할 수 없다.
+func _ad_failure_message(reason: String) -> String:
+	match reason:
+		"ads_unavailable":
+			return "광고 기능은 아직 준비 중이에요."
+		"not_ready":
+			return "광고를 아직 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+		_:
+			return "광고를 재생하지 못했어요. 잠시 후 다시 시도해 주세요."
+
+func _on_ad_watch_failed(reason: String) -> void:
+	_show_toast(_ad_failure_message(reason))
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
