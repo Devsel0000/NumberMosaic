@@ -190,11 +190,39 @@ func _on_report_completed(result: int, response_code: int, _headers: PackedStrin
 # 비교하다 보면 실제로 429에 걸리고, 그러면 화면이 통째로 실패로 뜬다.
 # 공용 와이파이·통신사 NAT면 여러 사용자가 한 통을 나눠 써서 더 빨리 찬다.
 #
-# 지난 날짜는 이미 확정된 순위라 사실상 안 변하고, 오늘 것만 계속 갱신된다.
-# 그래서 캐시를 짧게(30초) 두고 그 안에서는 다시 묻지 않는다.
+# 유효시간은 **날짜가 아직 바뀔 수 있는지**로 나뉜다. 서버(handleSubmit)가
+# `withinDateSlop`으로 **오늘 ±1일에만 점수 제출을 받으므로**, 그저께 이전 날짜의
+# 순위는 **아무도 더 올릴 수 없다 = 영원히 안 변한다.** 그런 날짜를 30초마다
+# 다시 묻는 건 순수한 낭비였다.
+#
+# 판정은 읽을 때마다 다시 한다. 시간은 앞으로만 가므로 "바뀔 수 있음 → 없음"
+# 방향으로만 변하고, 그래서 한 번 캐시한 값이 나중에 틀려질 일이 없다.
 var _scores_cache: Dictionary = {}
 var _scores_cached_at_ms: Dictionary = {}
-const SCORES_CACHE_MS := 30000
+# 오늘/어제 — 남들이 계속 올리는 중이라 짧게.
+const SCORES_CACHE_MS := 60000
+# 그저께 이전 — 서버가 제출을 거부하는 날짜. 앱이 켜져 있는 동안 다시 묻지 않는다.
+const SCORES_CACHE_SETTLED_MS := 24 * 60 * 60 * 1000
+
+# "YYYYMMDD"를 1970-01-01부터의 일수로. 형식이 이상하면 -1.
+func _day_number(date_str: String) -> int:
+	if date_str.length() != 8 or not date_str.is_valid_int():
+		return -1
+	var unix := Time.get_unix_time_from_datetime_string("%s-%s-%sT00:00:00" % [
+		date_str.substr(0, 4), date_str.substr(4, 2), date_str.substr(6, 2)
+	])
+	if unix <= 0:
+		return -1
+	return int(unix / 86400)
+
+# 이 날짜에 아직 점수가 더 올라올 수 있는가. 서버의 withinDateSlop과 같은 규칙이다
+# (DATE_SLOP_DAYS = 1). **서버 규칙을 바꾸면 여기도 같이 고칠 것.**
+func _scores_still_changing(date_str: String) -> bool:
+	var day := _day_number(date_str)
+	if day < 0:
+		return true  # 모르면 안전한 쪽(계속 바뀜)으로
+	var today := int(Time.get_unix_time_from_system() / 86400)
+	return absi(day - today) <= 1
 
 # force가 true면 캐시를 무시한다(사용자가 직접 새로고침할 때 등).
 func fetch_scores(date_str: String = "", force: bool = false) -> void:
@@ -204,7 +232,8 @@ func fetch_scores(date_str: String = "", force: bool = false) -> void:
 	var effective_date := date_str if date_str != "" else _today_string()
 	if not force and _scores_cache.has(effective_date):
 		var age: int = Time.get_ticks_msec() - int(_scores_cached_at_ms[effective_date])
-		if age < SCORES_CACHE_MS:
+		var ttl := SCORES_CACHE_MS if _scores_still_changing(effective_date) else SCORES_CACHE_SETTLED_MS
+		if age < ttl:
 			# 한 프레임 뒤에 보낸다 — 같은 프레임에 쏘면 아직 connect 하지 않은
 			# 호출부가 놓친다.
 			scores_fetched.emit.call_deferred(_scores_cache[effective_date])

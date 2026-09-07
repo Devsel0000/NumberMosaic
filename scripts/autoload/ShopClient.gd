@@ -92,7 +92,12 @@ var _balance_fetched_at_ms: int = 0
 # 이 시간 안에는 다시 묻지 않는다. 잔액이 바뀌는 경로(구매/힌트/보상)는 전부
 # 응답에 새 잔액이 실려 오므로 그때 캐시를 갱신한다 — 즉 이 창을 늘려도
 # 실제로 낡은 값을 보여줄 일은 화면 밖에서 잔액이 바뀌었을 때뿐이다.
-const BALANCE_CACHE_MS := 60000
+# 10분. 짧게 잡을 이유가 없다 — **계정 시스템이 없어서 uid가 기기 로컬**이라,
+# 이 기기의 잔액을 바꿀 수 있는 주체는 이 앱 자신뿐이다. 그리고 잔액이 바뀌는
+# 경로(보상/구매/힌트/결제검증)는 전부 응답에 새 잔액이 실려 와 _remember_balance()로
+# 캐시를 갱신한다. 유일한 예외인 광고 보상(AdMob SSV는 서버가 직접 지급)은
+# shop.gd의 _on_ad_watch_finished()가 force=true로 조회해 캐시를 건너뛴다.
+const BALANCE_CACHE_MS := 600000
 
 # 소유 항목 / 이용권도 같은 이유로 캐시한다. 둘 다 **구매했을 때만 바뀌는 값**이라
 # 화면을 열 때마다 물어볼 이유가 없다.
@@ -111,8 +116,12 @@ var entitlements: Dictionary = {}
 var _entitlements_fetched_at_ms: int = 0
 var _entitlements_known: bool = false
 
-const OWNED_CACHE_MS := 60000
-const ENTITLEMENTS_CACHE_MS := 60000
+# 소유 항목은 purchase_item 성공 시 캐시에 바로 반영되고, 그 외에 바뀌는 경로가
+# 없다(광고 SSV는 픽만 주고 항목은 안 준다). 이용권은 verify_purchase 성공 시
+# 캐시를 버린다. 만료는 응답에 실려 오는 시각을 클라이언트가 직접 비교하므로
+# 캐시된 값이 오래돼도 만료 판정은 틀리지 않는다.
+const OWNED_CACHE_MS := 600000
+const ENTITLEMENTS_CACHE_MS := 600000
 
 # force가 true면 캐시를 무시하고 반드시 서버에 묻는다(상점 화면의 새로고침 등).
 func fetch_balance(uid: String, force: bool = false) -> void:
