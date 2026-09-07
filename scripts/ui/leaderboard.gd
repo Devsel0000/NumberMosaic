@@ -107,6 +107,7 @@ func _build_ui() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIKit.hide_scrollbars(scroll)
 	root.add_child(scroll)
 
 	var margin := MarginContainer.new()
@@ -159,6 +160,7 @@ func _build_date_tab_bar() -> VBoxContainer:
 
 	var scroll := ScrollContainer.new()
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIKit.hide_scrollbars(scroll)
 	scroll.custom_minimum_size = Vector2(0, 40)
 	outer_margin.add_child(scroll)
 

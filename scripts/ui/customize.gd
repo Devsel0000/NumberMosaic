@@ -50,6 +50,11 @@ const CLUE_OVERLAY := {
 var _colors: Dictionary
 var _saving_skin: bool = false
 var _skin_name_draft: String = ""
+# 시트를 다시 그릴 때 스크롤 위치를 넘겨받는 그릇. 시트는 잔액/소유목록 응답이
+# 올 때마다 통째로 다시 만들어지는데, 그때마다 ScrollContainer도 새로 생겨
+# 스크롤이 맨 위로 튀었다(테마 목록이 길어서 특히 눈에 띄었다).
+var _sheet_scroll: ScrollContainer = null
+var _sheet_scroll_offset: int = 0
 # "내 스킨" 삭제 모드. 켜져 있으면 스킨을 탭했을 때 적용 대신 삭제한다
 # (SettingsManager.delete_saved_skin()은 예전엔 호출부가 아예 없어서, 한 번
 # 저장한 스킨을 지울 방법이 없었다).
@@ -124,6 +129,7 @@ func _build_shell() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIKit.hide_scrollbars(scroll)
 	root.add_child(scroll)
 
 	var margin := MarginContainer.new()
@@ -441,16 +447,31 @@ func _bgm_swatch(preset: Dictionary) -> Control:
 # ---------- 선택 팝업 ----------
 
 func _refresh_sheet() -> void:
+	# 지우기 전에 현재 스크롤을 기억해둔다.
+	if is_instance_valid(_sheet_scroll):
+		_sheet_scroll_offset = _sheet_scroll.scroll_vertical
+	_sheet_scroll = null
 	UIKit.clear_children(_sheet_layer)
 	if _open_category == "":
+		_sheet_scroll_offset = 0
 		return
 	_sheet_layer.add_child(_build_sheet())
+	if _saving_skin:
+		_sheet_layer.add_child(_build_skin_name_modal())
+	# 복원은 한 프레임 뒤에. 방금 붙인 내용은 아직 크기가 0이라 지금 값을 넣으면
+	# ScrollContainer가 최대 스크롤 범위(=0)로 잘라버린다.
+	call_deferred("_restore_sheet_scroll")
+
+func _restore_sheet_scroll() -> void:
+	if is_instance_valid(_sheet_scroll):
+		_sheet_scroll.scroll_vertical = _sheet_scroll_offset
 
 func _build_sheet() -> Control:
 	var spec := _category_spec(_open_category)
 	var sheet := UIKit.build_sheet(_colors, spec["title"], _on_sheet_closed)
 	var body: VBoxContainer = sheet["body"]
 	var footer: VBoxContainer = sheet["footer"]
+	_sheet_scroll = sheet["scroll"]
 
 	if _open_category == "theme":
 		_fill_theme_body(body)
@@ -617,18 +638,61 @@ func _build_saved_skins_block() -> VBoxContainer:
 			))
 		block.add_child(grid)
 
-	if _saving_skin:
-		block.add_child(_build_skin_name_editor())
-	else:
-		var save_button := Button.new()
-		save_button.text = "+ 지금 조합 저장"
-		save_button.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
-		save_button.focus_mode = Control.FOCUS_NONE
-		UIKit.apply_flat_button(save_button, _colors.bg_surface, _colors.text_primary, 12, _colors.grid_line, 1)
-		save_button.pressed.connect(_on_save_skin_pressed)
-		block.add_child(save_button)
+	# 이름 입력은 여기(시트 하단)가 아니라 화면 위쪽 모달에서 받는다.
+	# 시트는 화면 아래 60%를 덮는데, 안드로이드 키보드가 올라오면 그 영역을 통째로
+	# 가려서 **자기가 무엇을 입력하는지 볼 수 없었다.** _build_skin_name_modal() 참고.
+	var save_button := Button.new()
+	save_button.text = "+ 지금 조합 저장"
+	save_button.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
+	save_button.focus_mode = Control.FOCUS_NONE
+	UIKit.apply_flat_button(save_button, _colors.bg_surface, _colors.text_primary, 12, _colors.grid_line, 1)
+	save_button.pressed.connect(_on_save_skin_pressed)
+	block.add_child(save_button)
 
 	return block
+
+# 스킨 이름 입력 모달. 화면 **위에서부터 1/3 지점**에 띄운다.
+# 안드로이드 키보드는 화면 아래 절반쯤을 덮으므로, 입력창이 그보다 위에 있어야
+# 타이핑하는 내용이 보인다. **이 위치를 아래로 내리지 말 것.**
+func _build_skin_name_modal() -> Control:
+	var root := Control.new()
+	root.anchor_right = 1.0
+	root.anchor_bottom = 1.0
+
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.45)
+	dim.anchor_right = 1.0
+	dim.anchor_bottom = 1.0
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(dim)
+
+	# 위쪽 여백을 화면 높이의 1/3로 준 컨테이너 안에 패널을 넣는다. 앵커를 직접
+	# 만지는 것보다 이쪽이 높이를 내용에 맡기기 쉽다(SHRINK_BEGIN).
+	var holder := MarginContainer.new()
+	holder.anchor_right = 1.0
+	holder.anchor_bottom = 1.0
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["margin_left", "margin_right"]:
+		holder.add_theme_constant_override(side, 20)
+	holder.add_theme_constant_override("margin_top", int(get_viewport_rect().size.y / 3.0))
+	root.add_child(holder)
+
+	var panel := PanelContainer.new()
+	panel.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	panel.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 16))
+	holder.add_child(panel)
+
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 16)
+	panel.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	margin.add_child(vbox)
+	vbox.add_child(UIKit.styled_label("스킨 이름", _colors.text_primary, 15))
+	vbox.add_child(_build_skin_name_editor())
+	return root
 
 func _build_skin_name_editor() -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -639,6 +703,7 @@ func _build_skin_name_editor() -> HBoxContainer:
 	line_edit.placeholder_text = "스킨 이름"
 	line_edit.max_length = 10
 	line_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIKit.apply_line_edit_style(line_edit, _colors)
 	# 입력 중에 잔액/소유목록 응답이 도착하면 팝업이 통째로 다시 그려지면서 이
 	# LineEdit도 새로 만들어진다. 타이핑한 내용을 그때마다 _skin_name_draft에
 	# 흘려두지 않으면 그 순간 입력이 통째로 날아간다(다시 그리기 자체는 유발하지

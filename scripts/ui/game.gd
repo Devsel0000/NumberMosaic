@@ -27,10 +27,10 @@ const CELL_MAX_SIZE := 46
 # 칸 안쪽 여백(논리px = dp). 클루 숫자가 칸 모서리에 닿지 않게 하는 고정 여백이다.
 # 칸 크기는 격자 크기와 화면에 따라 변하지만 이 여백은 변하지 않는다 — 20x20처럼
 # 칸이 가장 작을 때도 글자와 테두리 사이가 눈에 보이게 하려는 것.
-const CELL_TEXT_PADDING := 2
+const CELL_TEXT_PADDING := 6
 # 글자 크기 상한/하한. 상한이 없으면 5x5에서 숫자가 칸을 가득 채워 우스꽝스럽고,
 # 하한이 없으면 20x20에서 읽을 수 없게 된다(격자는 핀치 줌으로 확대할 수 있다).
-const CELL_FONT_MIN := 10
+const CELL_FONT_MIN := 8
 const CELL_FONT_MAX := 24
 # 격자에 세로로 내줄 뷰포트 비율. TopBar/힌트 트레이/툴바가 실제로 차지하는
 # 고정 픽셀 높이는 예전 기준 해상도(540x960)에서 약 203px이고, 이 값은
@@ -263,6 +263,14 @@ func _make_cell_style(bg_color: Color) -> StyleBoxFlat:
 	style.set_corner_radius_all(4)
 	style.set_border_width_all(1)
 	style.border_color = _colors.grid_line
+	# content_margin을 명시하지 않으면 -1(자동)이라, 테두리 두께와 모서리 반경에서
+	# 값을 유도한다. 그 값이 버튼의 최소 크기에 더해져 칸이 custom_minimum_size보다
+	# 커지고(정사각형이 깨짐), 좌우가 미세하게 어긋나면 글자도 중앙에서 밀린다.
+	# 칸은 글자를 정확히 가운데 두는 게 전부라 네 방향 모두 0으로 고정한다.
+	style.content_margin_left = 0
+	style.content_margin_right = 0
+	style.content_margin_top = 0
+	style.content_margin_bottom = 0
 	return style
 
 func _process(delta: float) -> void:
@@ -685,6 +693,15 @@ func _build_grid() -> void:
 			# 글자가 넘치면 글자를 자르는 게 맞다. **빼지 말 것.**
 			button.clip_text = true
 			button.add_theme_font_size_override("font_size", cell_font_size)
+			# 정사각형 강제: 최소 크기만 주면 GridContainer가 남는 폭을 나눠 가지며
+			# 늘어날 수 있다. SHRINK_CENTER로 두면 준 크기 그대로 그려진다.
+			button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			# 숫자를 칸 정중앙에. 엔진 기본값에 기대지 않고 가로/세로 모두 명시한다
+			# (기본 테마의 h_separation이 남아 있으면 글자가 살짝 왼쪽으로 쏠린다).
+			button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+			button.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			button.add_theme_constant_override("h_separation", 0)
 			button.focus_mode = Control.FOCUS_NONE
 			button.pressed.connect(_on_cell_touched.bind(x, y))
 			grid_container.add_child(button)

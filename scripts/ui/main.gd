@@ -118,14 +118,10 @@ func _build_header() -> HBoxContainer:
 
 	row.add_child(UIKit.build_pix_chip(_colors, _pix_balance, 13))
 
-	var leaderboard_button := Button.new()
-	leaderboard_button.text = "리더보드"
-	leaderboard_button.custom_minimum_size = Vector2(96, UIKit.MIN_TOUCH)
-	leaderboard_button.focus_mode = Control.FOCUS_NONE
-	UIKit.apply_flat_button(leaderboard_button, _colors.bg_surface, _colors.text_secondary, 999)
-	leaderboard_button.pressed.connect(_on_leaderboard_pressed)
-	row.add_child(leaderboard_button)
-
+	# 리더보드 버튼은 **일부러 없앴다.** 하단 탭바에 "순위" 탭이 생겨 중복인 데다,
+	# 이 줄(제목 + 픽칩 + 버튼 + 아바타)이 기준 해상도 384에서 가용폭 344를 넘겨
+	# (실측 366) 폭 넓은 폰트를 고르면 아바타가 화면 밖으로 밀려났다.
+	# 버튼을 빼면 262로 줄어 여유가 생긴다. **다시 넣지 말 것.**
 	row.add_child(_build_avatar_button(UIKit.MIN_TOUCH, 15))
 
 	return row
@@ -343,7 +339,20 @@ func _build_profile_modal() -> Button:
 		name_row.add_child(edit_button)
 		vbox.add_child(name_row)
 
-	vbox.add_child(UIKit.styled_label("UID %s" % SettingsManager.uid, _colors.text_secondary, 12))
+	# UID는 눌러서 복사할 수 있다. 기기 로컬 uid가 유일한 신원이라(계정 시스템이
+	# 아직 없다) 문의·기기 이전 때 사용자가 이 값을 옮길 방법이 필요하다.
+	var uid_button := Button.new()
+	uid_button.text = "UID %s" % SettingsManager.uid
+	uid_button.tooltip_text = "탭하면 복사"
+	uid_button.focus_mode = Control.FOCUS_NONE
+	uid_button.clip_text = true
+	uid_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	uid_button.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
+	uid_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIKit.apply_flat_button(uid_button, _colors.bg_base, _colors.text_secondary, 8)
+	uid_button.add_theme_font_size_override("font_size", 12)
+	uid_button.pressed.connect(_on_uid_copy_pressed)
+	vbox.add_child(uid_button)
 
 	var divider := ColorRect.new()
 	divider.color = _colors.grid_line
@@ -642,6 +651,10 @@ func _on_balance_fetched(balance: int) -> void:
 
 func _on_settings_pressed() -> void:
 	get_tree().change_scene_to_file(SETTINGS_SCENE)
+
+func _on_uid_copy_pressed() -> void:
+	DisplayServer.clipboard_set(SettingsManager.uid)
+	UIKit.show_toast(_toast_layer, _colors, "UID를 복사했어요")
 
 func _on_leaderboard_pressed() -> void:
 	get_tree().change_scene_to_file(LEADERBOARD_SCENE)

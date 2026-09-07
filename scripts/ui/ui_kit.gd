@@ -503,6 +503,10 @@ static func build_category_tile(colors: Dictionary, title: String, value_text: S
 	button.custom_minimum_size = Vector2(0, 104)
 	button.focus_mode = Control.FOCUS_NONE
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 꾸미기 화면은 이 타일이 세로를 거의 다 채운다. 기본값 STOP이면 타일이 터치를
+	# 통째로 삼켜서 타일 위에서 손가락을 끌어도 스크롤이 안 되고, 타일 사이 빈 틈을
+	# 정확히 잡아야만 스크롤됐다. PASS면 버튼도 눌리고 드래그는 부모까지 간다.
+	button.mouse_filter = Control.MOUSE_FILTER_PASS
 	apply_flat_button(button, colors.bg_surface, colors.text_primary, 16, colors.grid_line, 1)
 	button.pressed.connect(on_pressed)
 
@@ -610,6 +614,7 @@ static func build_sheet(colors: Dictionary, title: String, on_close: Callable) -
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	hide_scrollbars(scroll)
 	column.add_child(scroll)
 
 	var body := VBoxContainer.new()
@@ -621,7 +626,9 @@ static func build_sheet(colors: Dictionary, title: String, on_close: Callable) -
 	footer.add_theme_constant_override("separation", 8)
 	column.add_child(footer)
 
-	return {"root": root, "body": body, "footer": footer}
+	# scroll을 같이 돌려주는 이유: 호출부가 시트를 다시 그릴 때 스크롤 위치를
+	# 저장했다 복원해야 하기 때문이다(안 그러면 내용이 바뀔 때마다 맨 위로 튄다).
+	return {"root": root, "body": body, "footer": footer, "scroll": scroll}
 
 # 팝업 그리드 안의 항목 하나. status_text는 상태 줄("적용 중"/"보유"/"◆ 800").
 #
@@ -636,6 +643,10 @@ static func build_picker_item(
 	var button := Button.new()
 	button.custom_minimum_size = Vector2(0, 98)
 	button.focus_mode = Control.FOCUS_NONE
+	# MOUSE_FILTER_PASS: 버튼이 입력을 받되 부모(ScrollContainer)에게도 넘긴다.
+	# 기본값 STOP이면 버튼이 터치를 통째로 삼켜서, 타일 위에서 손가락을 끌면
+	# 스크롤이 안 되고 타일 바깥의 빈 곳에서만 스크롤됐다.
+	button.mouse_filter = Control.MOUSE_FILTER_PASS
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	apply_flat_button(
 		button, colors.bg_surface, colors.text_primary, 14,
@@ -766,6 +777,90 @@ static func build_purchase_confirm_bar(
 # ⚠️ **인자 순서는 화면에 보이는 탭 순서와 같게 유지할 것.** 전부 Callable이라
 # 순서를 틀려도 파서가 못 잡고, 엉뚱한 탭으로 이동하는 버그가 조용히 생긴다.
 # 기본값을 두지 않는 것도 같은 이유다 — 인자를 빠뜨리면 파서가 잡아준다.
+# 화면 스크롤바를 감춘다. 게임 전체에서 스크롤바는 보이지 않게 하고, 스크롤은
+# 손가락 드래그로만 한다 — 모바일에서 폭 6px짜리 막대는 조작 수단이 못 되고
+# 자리만 먹는다.
+#
+# ⚠️ 설정 화면의 **배경음악/효과음 볼륨은 HSlider라 이 함수와 무관하다.** 그 둘은
+# 사용자가 실제로 잡고 움직이는 조작기라 계속 보여야 한다(accent 색으로 칠한다).
+# 여기서 감추는 건 ScrollContainer가 자동으로 붙이는 스크롤 막대뿐이다.
+static func hide_scrollbars(scroll: ScrollContainer) -> void:
+	# 막대를 그리지 않게 하되, 스크롤 자체는 살아 있어야 한다.
+	# scroll_mode를 DISABLED로 두면 스크롤이 아예 죽으므로 쓰면 안 된다.
+	scroll.get_v_scroll_bar().modulate = Color(0, 0, 0, 0)
+	scroll.get_h_scroll_bar().modulate = Color(0, 0, 0, 0)
+	# 폭까지 0으로 만들어야 내용이 막대 자리만큼 좁아지지 않는다.
+	var empty := StyleBoxEmpty.new()
+	for bar: ScrollBar in [scroll.get_v_scroll_bar(), scroll.get_h_scroll_bar()]:
+		bar.add_theme_stylebox_override("scroll", empty)
+		bar.add_theme_stylebox_override("grabber", empty)
+		bar.add_theme_stylebox_override("grabber_highlight", empty)
+		bar.add_theme_stylebox_override("grabber_pressed", empty)
+		bar.custom_minimum_size = Vector2.ZERO
+
+# 볼륨 슬라이더처럼 "사용자가 잡고 움직이는" 조작기용. 엔진 기본 테마의 회색
+# 대신 앱 accent(주황)로 칠한다. 스크롤바를 전부 감췄기 때문에, 화면에 남아
+# 보이는 막대는 이것뿐이라 색이 곧 "이건 조작할 수 있다"는 신호가 된다.
+static func style_slider(slider: HSlider, colors: Dictionary) -> void:
+	var track := StyleBoxFlat.new()
+	track.bg_color = colors.grid_line
+	track.set_corner_radius_all(999)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	slider.add_theme_stylebox_override("slider", track)
+
+	var filled := StyleBoxFlat.new()
+	filled.bg_color = colors.accent
+	filled.set_corner_radius_all(999)
+	filled.content_margin_top = 3
+	filled.content_margin_bottom = 3
+	slider.add_theme_stylebox_override("grabber_area", filled)
+	slider.add_theme_stylebox_override("grabber_area_highlight", filled)
+
+	# 손잡이. MIN_TOUCH의 절반이라 손가락으로 잡을 만하면서 줄을 덮지 않는다.
+	var grabber := _circle_texture(colors.accent, 22)
+	slider.add_theme_icon_override("grabber", grabber)
+	slider.add_theme_icon_override("grabber_highlight", grabber)
+	slider.add_theme_icon_override("grabber_disabled", grabber)
+
+# 지정한 색의 원 텍스처. 슬라이더 손잡이처럼 이미지 에셋 없이 도형만 필요한 곳에 쓴다.
+static func _circle_texture(color: Color, size: int) -> ImageTexture:
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+	var radius := size / 2.0
+	for y in size:
+		for x in size:
+			var dx := x + 0.5 - radius
+			var dy := y + 0.5 - radius
+			if dx * dx + dy * dy <= radius * radius:
+				image.set_pixel(x, y, color)
+	return ImageTexture.create_from_image(image)
+
+# 입력창을 앱 팔레트에 맞춘다. 엔진 기본 테마는 어두운 회색 배경 + 각진 테두리라
+# 이 앱(크림/흰 카드 + 둥근 모서리)에서 혼자 튄다.
+static func apply_line_edit_style(line_edit: LineEdit, colors: Dictionary) -> void:
+	line_edit.add_theme_color_override("font_color", colors.text_primary)
+	line_edit.add_theme_color_override("font_placeholder_color", colors.text_secondary)
+	line_edit.add_theme_color_override("caret_color", colors.accent)
+	line_edit.add_theme_color_override("selection_color", Color(colors.accent.r, colors.accent.g, colors.accent.b, 0.28))
+	line_edit.custom_minimum_size = Vector2(0, MIN_TOUCH)
+
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = colors.bg_base
+	normal.set_corner_radius_all(10)
+	normal.set_border_width_all(1)
+	normal.border_color = colors.grid_line
+	normal.content_margin_left = 12
+	normal.content_margin_right = 12
+	line_edit.add_theme_stylebox_override("normal", normal)
+	line_edit.add_theme_stylebox_override("read_only", normal)
+
+	# 포커스 상태는 테두리만 accent로 — 배경까지 바뀌면 입력 중에 글자가 튀어 보인다.
+	var focus := normal.duplicate() as StyleBoxFlat
+	focus.border_color = colors.accent
+	focus.set_border_width_all(2)
+	line_edit.add_theme_stylebox_override("focus", focus)
+
 static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_customize: Callable, on_shop: Callable, on_home: Callable, on_leaderboard: Callable, on_settings: Callable) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := panel_style(colors.bg_surface, 0)

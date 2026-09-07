@@ -46,6 +46,7 @@ func _build_ui() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIKit.hide_scrollbars(scroll)
 	root.add_child(scroll)
 
 	var margin := MarginContainer.new()
@@ -179,6 +180,7 @@ func _build_slider_row(label_text: String, min_v: float, max_v: float, step_v: f
 			if value_changed:
 				on_release.call()
 		)
+	UIKit.style_slider(slider, _colors)
 	vbox.add_child(slider)
 	return vbox
 
