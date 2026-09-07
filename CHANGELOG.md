@@ -20,6 +20,26 @@
 
 ## 미출시 (작업 중)
 
+**2026-09-08 · PGS 플러그인 설치 — B단계 전제조건 전부 완료**
+
+- **`addons/GodotPlayGameServices/`** — [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services)
+  **v3.4.0** 설치. `.aar` 바이너리 포함 383KB인데 **저장소에 커밋한다** — 특정
+  릴리스 버전에 빌드가 묶여 있어서, 나중에 받으면 버전이 달라져 재현이 깨진다.
+- **[project.godot](./project.godot)** — `editor_plugins`에 플러그인 활성화.
+- **[export_presets.cfg](./export_presets.cfg)** — `godot_play_game_services/game_id`에
+  PGS 프로젝트 ID `797135415063` 입력.
+
+⚠️ **`android/build/res/values/strings.xml`을 손으로 만들지 말 것.** 플러그인의
+`export_plugin.gd`가 내보내기할 때마다 위 `game_id`를 읽어서 자동 생성한다
+(`_export_begin`). `android/build/`는 `.gitignore` 대상이라 추적되지 않지만, 매
+내보내기마다 다시 만들어지므로 문제되지 않는다. 손으로 만들어두면 오히려 다음
+내보내기 때 덮어써진다.
+
+이걸로 [docs/account-plan.md](./docs/account-plan.md) **7절 전제조건 4개가 전부
+끝났다** — Gradle 빌드 전환, (JDK 17은 불필요로 판명), PGS 구성 + SHA-1 등록,
+플러그인 설치. **B단계(클라이언트) 시작 가능.**
+
+
 **2026-09-08 · Gradle 빌드로 전환 (플러그인 사전작업)**
 
 PGS·AdMob·Play Billing 플러그인은 전부 Gradle 빌드에서만 동작한다

@@ -204,8 +204,10 @@ Cloudflare 무료 플랜은 **Workers 요청 10만/일, D1 읽기 500만행/일�
       가리키고 있어서다. **JDK 18은 LTS가 아니라 AGP가 안 받으니 그쪽으로 바꾸지 말 것.**
 - [x] Play Console에서 PGS 구성 + **서명 키 SHA-1 등록**(디버그/릴리스 각각).
       2026-09-07 완료 — 등록된 내용은 아래 7-1절.
-- [ ] 플러그인: [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services)
-      (Godot 4.x, 로그인·Snapshot 지원)
+- [x] 플러그인: [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services)
+      (Godot 4.x, 로그인·Snapshot 지원). **v3.4.0** 설치 완료(2026-09-08).
+      게임 ID는 내보내기 옵션 `godot_play_game_services/game_id`에 넣는다 —
+      플러그인이 그 값으로 `strings.xml`을 자동 생성하므로 손으로 만들지 말 것.
 - AdMob·Play Billing도 같은 Gradle 빌드를 요구하므로 **셋을 한 번에 붙이는 게 효율적이다.**
 
 ### 7-1. Play Console PGS 구성 — 무엇이 어떻게 등록돼 있나 (2026-09-07 완료)

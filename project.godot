@@ -29,6 +29,7 @@ LeaderboardClient="*res://scripts/autoload/LeaderboardClient.gd"
 IAPManager="*res://scripts/autoload/IAPManager.gd"
 ShopClient="*res://scripts/autoload/ShopClient.gd"
 AdManager="*res://scripts/autoload/AdManager.gd"
+GodotPlayGameServices="*uid://ditroi3pt3nvc"
 
 [display]
 
@@ -40,6 +41,10 @@ window/energy_saving/keep_screen_on=false
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/GodotPlayGameServices/plugin.cfg")
 
 [rendering]
 
