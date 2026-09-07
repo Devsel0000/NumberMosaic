@@ -175,8 +175,9 @@ const FONTS := [
 # apply_bgm() 참고).
 # 음원은 전부 Classicals.de / Musopen Kickstarter 녹음(CC PDM 1.0, 저작권 없음)이다.
 # 곡을 추가할 땐 **작곡가가 아니라 녹음의 권리**를 확인할 것 — 클래식은 악보가
-# 퍼블릭 도메인이어도 연주 녹음에는 별도 저작인접권이 붙는다(상용 음반 금지).
-# 출처 표기는 THIRD_PARTY_NOTICES.md에 있다.
+# 퍼블릭 도메인이어도 연주 녹음에는 별도 저작인접권이 붙고, 그 보호 기간은
+# 배포 국가마다 다르다(EU·한국과 미국의 결론이 갈린다).
+# 출처와 관할별 차이는 THIRD_PARTY_NOTICES.md에 정리해뒀다.
 const BGM_TRACKS := [
 	{"id": "none", "name": "끄기", "file": ""},
 	{"id": "nocturne", "name": "녹턴", "file": "nocturne.mp3"},

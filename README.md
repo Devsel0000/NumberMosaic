@@ -126,7 +126,8 @@
 GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/ui/palette.gd`
 (공용 색상표) + `scripts/ui/ui_kit.gd`(카드·버튼·탭바 등 재사용 빌더)로 화면 전체를
 코드에서 조립하는 방식(.tscn은 스크립트 하나만 붙은 빈 Control). 설정/꾸미기/상점은
-뒤로가기 버튼 대신 **하단 탭바(꾸미기/홈/설정)** 로 항상 이동 가능.
+뒤로가기 버튼 대신 **하단 탭바(꾸미기/상점/홈/설정)** 로 항상 이동 가능.
+안드로이드 하드웨어 뒤로가기도 화면마다 처리한다(메인은 2초 안에 두 번 눌러야 종료).
 
 ### 9. 꾸미기 & 상점 (`scripts/ui/customize.gd`, `shop.gd`, `customize_presets.gd`)
 
@@ -228,11 +229,22 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
 슬라이드인 → **1초 뒤** 버튼이 페이드인(그 전까지 `disabled=true`라 못 누름).
 게임오버는 카드가 안착한 직후 좌우로 살짝 흔들리는 "실패" 피드백 추가.
 
+### 12. 소리 & 진동 (`scripts/autoload/SfxManager.gd`, `MusicManager.gd`)
+
+- **효과음 3종** — 칸 조작(`tap`) / 실수(`mistake`, 진동 동반) / 퍼즐 완성(`complete`).
+  ⚠️ 지금 파일은 **파이썬으로 합성한 임시 톤**이라 실제 음향으로 교체해야 한다.
+- **BGM과 분리한 이유**: 설정에서 배경음악·효과음 볼륨을 따로 조절해야 하기 때문.
+- 플레이어를 **4개 돌려 쓴다** — 하나면 칸을 빠르게 여러 개 칠할 때 앞 소리가 잘려
+  뚝뚝 끊긴다. 탭 소리에는 0.04초 최소 간격을 둬서 연타가 소음이 되지 않게 했다.
+- **진동**은 실수했을 때만. 설정에서 끌 수 있다.
+- 설정 화면의 "소리와 알림" 절에서 배경음악 볼륨 / 효과음 볼륨 / 진동 / 알림 받기를
+  조절한다(볼륨 0은 "꺼짐"으로 표시). **알림은 값만 저장하고 실제로 보내지 않는다** —
+  화면에도 "준비 중"이라고 밝혀놨다.
+- 음원 파일이 없으면 **조용히 아무 것도 재생하지 않는다**(폰트·BGM과 같은 태도).
+
 ### 아직 없는 것 (의도적으로 보류 — 순서대로 다음 우선순위)
 
-1. **튜토리얼 실제 내용** — 정식 런치 직전으로 의도적으로 미룸.
-2. **진동 피드백** — 배경음악은 붙었지만 햅틱은 아직.
-3. **상점 유료 결제 실연동** — 무료 일일 보상·AdMob SSV 콜백 검증은 실제로
+1. **상점 유료 결제 실연동** — 무료 일일 보상·AdMob SSV 콜백 검증은 실제로
    끝났지만(9-2번), 유료 픽 구매·실제 광고 표시는 Play Console 상품 등록과
    Play Billing/AdMob Android Export 플러그인 설치가 남음. Play Console 앱
    등록은 신청 완료(승인 대기) — 나머지는 사람이 직접 해야 하는 계정/콘솔 작업.
@@ -253,16 +265,21 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
 ```
 scenes/            SC-01~SC-08 화면 씬 (.tscn, 스크립트 하나만 붙은 빈 Control) + Shop/Customize
 scripts/autoload/  전역 싱글톤: GameManager, SettingsManager, SaveManager, StatsManager, MusicManager,
-                   LeaderboardClient, ShopClient, IAPManager, AdManager
+                   SfxManager, LeaderboardClient, ShopClient, IAPManager, AdManager
 scripts/puzzle/    퍼즐 데이터 모델·생성기·솔버 (PuzzleModel, PuzzleGenerator, PuzzleSolver)
 scripts/ui/        화면별 스크립트(코드로 UI 조립) + 공용 헬퍼(palette.gd, ui_kit.gd, customize_presets.gd)
 assets/fonts/      폰트 3종(sans/serif/handwriting) — Noto 계열 서브셋(한자 제외, 한글 전체+영문 포함)
+assets/themes/     유료 테마 텍스처(나무/물/메탈, 1080x1920) + thumb/ 스와치용 축소본
+                   _source/는 가공 전 원본 사진이라 .gitignore
 assets/sounds/     배경음악 2곡(nocturne/moonlight.mp3, 14MB) + 효과음(sfx/), 전부 CC Public Domain
                    raw/는 가공 전 원본이라 .gitignore (THIRD_PARTY_NOTICES.md 참고)
 docs/design/       Claude Design 목업 소스(.dc.html) — 화면 재작성 기준
 docs/              기획/설계 문서
 backend/leaderboard/  리더보드 API (Cloudflare Workers + D1) — 배포 절차는 해당 README
 backend/shop/          상점 결제 검증 API (Cloudflare Workers + D1) — 배포 절차는 해당 README
+export_presets.cfg 안드로이드 빌드 정의(패키지명·권한·아키텍처). 키스토어 비밀번호는 넣지 말 것
+CHANGELOG.md       변경 이력 + 남은 일 목록
+CLAUDE.md          이 저장소에서 코드를 고칠 때의 규칙
 ```
 
 ## 화면 ↔ 스크립트 매핑
@@ -291,31 +308,24 @@ backend/shop/          상점 결제 검증 API (Cloudflare Workers + D1) — �
   상태에서 설정 화면에서 모드를 바꾸면, 경고 팝업으로 **두 번** 확인받은 뒤 진행
   중인 퍼즐을 초기화한다(실수로 우연히 초기화되는 일이 없도록 이중 확인).
 - **Q-03** 자동저장 주기: **결정됨** — 매 턴마다
-- **Q-04** 데일리 퍼즐 시간 기준: **결정됨** — 기기 로컬 시간
+- **Q-04** 데일리 퍼즐 시간 기준: **결정됨** — 어느 날짜의 데일리인지는 **기기 로컬
+  시간**이 정하고(`LeaderboardClient._today_string()`), 서버는 그 날짜를 UTC 기준으로
+  검증하되 기기와의 경계 오차를 하루까지 허용한다(`DATE_SLOP_DAYS = 1`).
+  시드·난이도·격자 크기 자체는 서버가 발급한다(`GET /daily`, 9-1번 참고).
 - **Q-05** 단서 밀도 정의: **결정됨** — 난이도 프리셋(쉬움/보통/어려움/커스텀)으로 대체
 
 ## 다음 작업
 
-화면 재작성(목업 기준)·꾸미기/상점·프로필·애니메이션까지 한 사이클이 끝난 상태.
-남은 건 대부분 "백엔드가 있어야 하는" 항목이거나 의도적으로 미룬 것들.
+**할 일 목록은 [CHANGELOG.md](./CHANGELOG.md)의 "남은 일" 절 하나로 모았습니다.**
+심각도순(A 출시 차단 → B 확인된 버그 → C 실기 검증 → D 외부 계정 → E 미완성 기능 →
+F 기술 부채 → G 저장소 관리)으로 나뉘어 있고, 각 항목에 파일·줄 번호와 판단 근거가
+붙어 있습니다.
 
-1. **상점 유료 결제 실연동** — 무료 픽 경제(일일 보상)와 AdMob SSV 콜백 검증은
-   끝남(9-2번). 남은 건 Play Console 상품 등록 + Play Billing 플러그인 설치
-   (`IAPManager.gd`), AdMob·Play Billing 둘 다 Android Export 플러그인 설치
-   (`AdManager.gd`는 콜백 검증까지는 끝났고 플러그인만 남음) — 전부 계정/콘솔 작업.
-2. **게임오버/퍼즐완료 화면 추가 다듬기** — 진입 애니메이션은 붙였음(11번). 더
-   구체적인 방향(레이아웃/톤) 나오면 반영.
-3. 튜토리얼 실제 내용 — **보류**. 디자인이 다 나온 뒤 최후순위로 제작.
-4. 진동 피드백 — **보류**. 배경음악은 붙었으니 다음은 이거.
-5. 실기기 확인 필요 항목 (에디터가 없는 환경에서 작업해서 렌더링 검증을 못 함):
-   - 핀치 줌+팬 제스처가 실제 터치에서 자연스러운지
-   - 커스텀 폰트(세리프/필기체) 선택 시 전체 화면 가독성
-   - 폰트 파일 서브셋 후 실제 기기 로딩 속도(sans 2.5MB/serif 8.4MB)
-6. 성능 실측(`_hide_clues`가 클루 하나 숨길 때마다 솔버를 재실행하는 부분) — **당분간
-   보류**. `PuzzleSolver.solve()`를 큐 기반 전파로 개선해 이론적 비효율은 줄였고,
-   최신 기기 성능을 감안해 지금은 실기기 실측을 미룸.
-7. `THIRD_PARTY_NOTICES.md`의 원본 퍼즐 라이선스 원문 재대조 — **당분간 무시**
-   (배경음악 라이선스는 이미 추가 완료).
+예전엔 이 자리에도 같은 목록이 있었는데, 양쪽이 서로 어긋난 채로 남아 있었습니다
+(이미 끝난 튜토리얼·진동이 계속 "보류"로 적혀 있는 식). [CLAUDE.md](./CLAUDE.md)의
+문서 역할 분리 — README는 "지금 무엇이 동작하는가", CHANGELOG는 "무엇이 언제 왜
+바뀌었는가와 앞으로 무엇이 남았는가" — 에 맞춰 한쪽으로 합쳤습니다.
+**여기에 할 일을 다시 적지 마세요.**
 
 ## 열기
 
