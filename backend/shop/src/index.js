@@ -23,6 +23,7 @@
 //   POST /purchase-item     { uid, item_id }           — 픽으로 코스메틱(개별 색상/아바타 아이콘) 구매
 //   GET  /owned-items?uid=...
 //   POST /spend-pix         { uid, reason, nonce }     — 게임 내 힌트 등 반복 소비
+//   POST /link-account      { device_uid, auth_code, choice? } — 기기 uid를 구글 계정에 연결
 
 // sku -> 지급할 픽 개수. shop.gd의 PIX_PACKS와 반드시 맞춰야 한다.
 //
@@ -820,6 +821,256 @@ async function handleAdmobSsv(request, env) {
 	return json({ ok: true, granted: true, pix_granted: AD_REWARD_PIX, balance: await getBalance(env, uid) });
 }
 
+// ---------- 계정 연결 (Google Play Games Services) ----------
+//
+// docs/account-plan.md 4절. 이 구역에서 제일 중요한 건 4-1절이다:
+// **클라이언트가 보낸 player ID를 그대로 믿으면 안 된다.** 믿으면 아무나 남의
+// player ID를 적어 보내서 그 계정의 픽을 쓸 수 있다. 그래서 클라이언트는
+// PGS의 server-side access로 받은 auth code만 보내고, 서버는 그걸 Google과
+// 직접 교환해서 얻은 player ID만 신뢰한다.
+//
+// shop과 leaderboard는 별개 D1이라 교차 트랜잭션이 안 된다(설계 4-2절).
+// 두 워커가 각자 자기 DB만 보고 독립적으로 판단하므로, 클라이언트는 양쪽
+// 워커에 각각 /link-account를 부른다. auth code는 1회용이라 **워커마다 새
+// auth code가 필요하다**(requestServerSideAccess를 두 번 부르면 된다).
+
+// player ID(숫자 문자열) 앞에 붙이는 표식. uid 컬럼에는 기기 uid(32자리 hex)와
+// 계정 id가 섞여 들어가므로 값만 보고 어느 쪽인지 구분되게 접두사를 둔다.
+// 이 접두사는 저장되는 값의 일부다 — 바꾸면 기존 연결이 전부 깨진다.
+const ACCOUNT_ID_PREFIX = "g:";
+const MAX_AUTH_CODE_LEN = 1024;
+
+// 입양 시 uid를 갈아끼워야 하는 shop 쪽 테이블 전부(설계 4-3절).
+// 여기 이름은 코드 안 상수라 SQL에 그대로 끼워 넣어도 주입 위험이 없다.
+const SHOP_UID_TABLES = [
+	"pix_balances",
+	"owned_items",
+	"ad_removal",
+	"daily_rewards",
+	"ad_rewards",
+	"purchases",
+	"pix_spends",
+	"used_reward_tokens",
+];
+
+// "이 uid에 데이터가 있는가" 판정에 쓰는 표. used_reward_tokens는 리플레이 방지용
+// 흔적일 뿐 사용자 데이터가 아니라서 뺐다(토큰을 썼다면 daily_rewards에 반드시
+// 행이 남으므로 판정 결과도 달라지지 않는다). 입양 때는 그래도 같이 옮긴다.
+const SHOP_DATA_TABLES = SHOP_UID_TABLES.filter((t) => t !== "used_reward_tokens");
+
+// auth code를 Google과 교환해서 **검증된** player ID를 얻는다.
+//   1) oauth2.googleapis.com/token          — auth code   -> access token
+//   2) games.googleapis.com/games/v1/players/me — access token -> playerId
+// 실패하면 { ok: false, status, reason }을 돌려준다.
+async function verifiedAccountId(env, authCode) {
+	// 아직 Play Console에 PGS를 구성하지 않았으면 시크릿이 비어 있다. 그 상태로
+	// 성공한 척하면 안 되므로(CLAUDE.md: 안 되는 걸 되는 척하지 않는다) 준비가
+	// 안 됐다고 정직하게 알린다.
+	if (!env.PGS_OAUTH_CLIENT_ID || !env.PGS_OAUTH_CLIENT_SECRET) {
+		return { ok: false, status: 503, reason: "account_linking_unconfigured" };
+	}
+
+	let tokenResp;
+	try {
+		tokenResp = await fetch("https://oauth2.googleapis.com/token", {
+			method: "POST",
+			headers: { "Content-Type": "application/x-www-form-urlencoded" },
+			body: new URLSearchParams({
+				grant_type: "authorization_code",
+				code: authCode,
+				client_id: env.PGS_OAUTH_CLIENT_ID,
+				client_secret: env.PGS_OAUTH_CLIENT_SECRET,
+				// PGS의 server-side access에는 웹 리디렉션이 없어서 빈 문자열을
+				// 보낸다(Google "Enabling Server-Side Access" 문서가 지정한 값).
+				redirect_uri: "",
+			}).toString(),
+		});
+	} catch (_e) {
+		return { ok: false, status: 502, reason: "token_exchange_failed" };
+	}
+	if (!tokenResp.ok) {
+		// 400이면 코드가 이미 쓰였거나 만료된 것 — auth code는 1회용이다.
+		// 클라이언트가 새 코드를 받아 다시 부르면 되므로 4xx로 돌려준다.
+		return {
+			ok: false,
+			status: tokenResp.status === 400 ? 401 : 502,
+			reason: tokenResp.status === 400 ? "invalid_auth_code" : "token_exchange_failed",
+		};
+	}
+
+	let accessToken = "";
+	try {
+		accessToken = String((await tokenResp.json()).access_token ?? "");
+	} catch (_e) {
+		return { ok: false, status: 502, reason: "token_exchange_failed" };
+	}
+	if (accessToken === "") return { ok: false, status: 502, reason: "token_exchange_failed" };
+
+	let playerResp;
+	try {
+		playerResp = await fetch("https://games.googleapis.com/games/v1/players/me", {
+			headers: { Authorization: `Bearer ${accessToken}` },
+		});
+	} catch (_e) {
+		return { ok: false, status: 502, reason: "player_lookup_failed" };
+	}
+	if (!playerResp.ok) return { ok: false, status: 502, reason: "player_lookup_failed" };
+
+	let playerId = "";
+	try {
+		playerId = String((await playerResp.json()).playerId ?? "").trim();
+	} catch (_e) {
+		return { ok: false, status: 502, reason: "player_lookup_failed" };
+	}
+	// 길이 검사는 위생 목적 — 이 값이 그대로 uid 컬럼에 들어가므로 다른 경로의
+	// MAX_UID_LEN 검사를 통과할 수 있어야 한다.
+	if (playerId === "" || ACCOUNT_ID_PREFIX.length + playerId.length > MAX_UID_LEN) {
+		return { ok: false, status: 502, reason: "player_lookup_failed" };
+	}
+	return { ok: true, account_id: ACCOUNT_ID_PREFIX + playerId };
+}
+
+// 충돌 화면에 보여줄 shop 쪽 요약(설계 4-3절). leaderboard 워커가 clears /
+// best_seconds를 따로 돌려주므로 클라이언트가 두 응답을 합쳐서 보여준다.
+async function shopSummary(env, uid) {
+	const row = await env.mosaic_shop
+		.prepare(
+			`SELECT COALESCE((SELECT balance FROM pix_balances WHERE uid = ?1), 0) AS pix,
+			        (SELECT COUNT(*) FROM owned_items WHERE uid = ?1) AS owned_items`
+		)
+		.bind(uid)
+		.first();
+	return {
+		pix: row && row.pix !== null ? row.pix : 0,
+		owned_items: row ? row.owned_items : 0,
+	};
+}
+
+// 이 uid로 남아 있는 행이 몇 개인가. 0이면 "데이터 없음"이라 입양해도 아무것도
+// 덮어쓰지 않는다.
+async function shopRowCount(env, uid) {
+	const sums = SHOP_DATA_TABLES.map((t) => `(SELECT COUNT(*) FROM ${t} WHERE uid = ?1)`).join(" + ");
+	const row = await env.mosaic_shop.prepare(`SELECT ${sums} AS cnt`).bind(uid).first();
+	return row ? row.cnt : 0;
+}
+
+async function handleLinkAccount(request, env) {
+	let body;
+	try {
+		body = await request.json();
+	} catch (_e) {
+		return json({ error: "invalid_json" }, 400);
+	}
+
+	const deviceUid = String(body.device_uid ?? "").trim();
+	const authCode = String(body.auth_code ?? "").trim();
+	const choice = String(body.choice ?? "").trim();
+
+	if (deviceUid === "" || deviceUid.length > MAX_UID_LEN) return json({ error: "invalid_device_uid" }, 400);
+	if (deviceUid.startsWith(ACCOUNT_ID_PREFIX)) return json({ error: "invalid_device_uid" }, 400);
+	if (authCode === "" || authCode.length > MAX_AUTH_CODE_LEN) return json({ error: "invalid_auth_code" }, 400);
+	// "기기 데이터로 계정을 덮어쓰기"는 **일부러 만들지 않았다**(설계 4-3절).
+	// 계정 쪽에 실제 결제로 산 것이 있으면 그건 돈을 지우는 조작이고, 되돌릴 수
+	// 없는 파괴적 선택은 사용자에게 물어서도 안 된다. 되살리지 말 것.
+	if (choice !== "" && choice !== "account") return json({ error: "unsupported_choice" }, 400);
+
+	const verified = await verifiedAccountId(env, authCode);
+	if (!verified.ok) return json({ error: verified.reason }, verified.status);
+	const accountId = verified.account_id;
+
+	// 이미 연결된 기기면 아무것도 쓰지 않고 기록된 값만 돌려준다(멱등).
+	// 검증을 먼저 하고 여기 오는 이유: 남의 폰에 자기 구글 계정으로 로그인해서
+	// 그 폰에 기록된 account_id를 받아가는 걸 막으려면, 기록된 계정과 방금
+	// 검증된 계정이 같은지 확인해야 한다.
+	const linked = await env.mosaic_shop
+		.prepare("SELECT account_id, outcome FROM linked_devices WHERE device_uid = ?1")
+		.bind(deviceUid)
+		.first();
+	if (linked) {
+		if (linked.account_id !== accountId) {
+			// 이 기기는 이미 다른 계정에 연결돼 있다. 연결을 옮기는 건 재화가
+			// 걸린 조작이라 자동으로 처리하지 않는다(해제 경로는 아직 없다 —
+			// docs/account-plan.md 9절 미결정).
+			return json({ error: "device_linked_to_other_account" }, 409);
+		}
+		return json({
+			status: "linked",
+			already_linked: true,
+			account_id: accountId,
+			outcome: linked.outcome,
+			summary: await shopSummary(env, accountId),
+		});
+	}
+
+	const accountRows = await shopRowCount(env, accountId);
+
+	if (accountRows > 0) {
+		if (choice !== "account") {
+			// 설계 4-3절: 사용자가 고르기 전에는 **아무것도 쓰지 않는다.**
+			// 숫자를 보여주지 않고 묻는 건 눈 감고 고르게 하는 것과 같다.
+			return json({
+				status: "conflict",
+				account_id: accountId,
+				device: await shopSummary(env, deviceUid),
+				account: await shopSummary(env, accountId),
+			});
+		}
+		// "계정 데이터로 계속" — 연결만 기록하고 기기 행은 **건드리지 않는다.**
+		// 진 쪽이 원래 uid 아래 그대로 남아 있어야 로그아웃으로 되돌릴 수 있다.
+		await env.mosaic_shop
+			.prepare(
+				`INSERT INTO linked_devices (device_uid, account_id, linked_at, outcome)
+				 VALUES (?1, ?2, ?3, 'discarded')
+				 ON CONFLICT(device_uid) DO NOTHING`
+			)
+			.bind(deviceUid, accountId, Math.floor(Date.now() / 1000))
+			.run();
+		return json({
+			status: "linked",
+			account_id: accountId,
+			outcome: "discarded",
+			summary: await shopSummary(env, accountId),
+		});
+	}
+
+	// 계정이 비었다 → 입양. 기기 uid의 행을 전부 account_id로 옮긴다.
+	// (choice가 "account"로 와도 마찬가지다 — 계정 쪽에 지켜줄 게 없으므로
+	//  옮기는 쪽이 아무것도 잃지 않는다.)
+	//
+	// UPDATE OR IGNORE인 이유: uid에 PK/UNIQUE가 걸린 표(pix_balances, ad_removal,
+	// owned_items, daily_rewards, ad_rewards)는 계정 쪽에 같은 키가 있으면 갱신이
+	// 실패한다. 입양은 계정이 비었을 때만 하므로 실제로는 일어날 수 없지만, 만에
+	// 하나 그렇게 되더라도 batch 전체가 터지는 대신 못 옮긴 행이 기기 uid 아래
+	// **그대로 남게** 한다. 설계 문서는 "남은 행 삭제"를 적어뒀지만 그건 같은
+	// 문서 4-3절의 "아무것도 지우지 않는다" 원칙과 어긋나서 지우지 않는다 —
+	// 대신 남은 행 수를 응답에 실어 조용히 묻히지 않게 한다.
+	const stmts = SHOP_UID_TABLES.map((t) =>
+		env.mosaic_shop.prepare(`UPDATE OR IGNORE ${t} SET uid = ?1 WHERE uid = ?2`).bind(accountId, deviceUid)
+	);
+	stmts.push(
+		env.mosaic_shop
+			.prepare(
+				`INSERT INTO linked_devices (device_uid, account_id, linked_at, outcome)
+				 VALUES (?1, ?2, ?3, 'adopted')
+				 ON CONFLICT(device_uid) DO NOTHING`
+			)
+			.bind(deviceUid, accountId, Math.floor(Date.now() / 1000))
+	);
+	// batch는 하나의 트랜잭션이라 중간에 실패하면 전부 롤백된다 — "행은 옮겼는데
+	// 연결 기록이 없다"(또는 그 반대) 상태가 생기지 않는다.
+	await env.mosaic_shop.batch(stmts);
+
+	const leftover = await shopRowCount(env, deviceUid);
+	const resp = {
+		status: "linked",
+		account_id: accountId,
+		outcome: "adopted",
+		summary: await shopSummary(env, accountId),
+	};
+	if (leftover > 0) resp.leftover_device_rows = leftover;
+	return json(resp);
+}
+
 export default {
 	async fetch(request, env) {
 		const url = new URL(request.url);
@@ -863,6 +1114,11 @@ export default {
 		if (url.pathname === "/spend-pix" && request.method === "POST") {
 			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
 			return handleSpendPix(request, env);
+		}
+		if (url.pathname === "/link-account" && request.method === "POST") {
+			// 재화가 걸린 쓰기 + Google 토큰 교환까지 나가는 경로라 STRICT(설계 4-4절).
+			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
+			return handleLinkAccount(request, env);
 		}
 		if (url.pathname === "/admob-ssv" && request.method === "GET") {
 			// Google의 SSV 콜백이라 우리 쪽 IP 기준 한도를 걸지 않는다 — 서명

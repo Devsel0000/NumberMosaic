@@ -30,3 +30,14 @@ namespace_id = "1002"
   [ratelimits.simple]
   limit = 30
   period = 60
+
+# 계정 연결(POST /link-account)용 Google Play Games OAuth 자격증명.
+# 아래 둘도 평문 vars가 아니라 반드시 시크릿으로 등록한다:
+#   npx wrangler secret put PGS_OAUTH_CLIENT_ID
+#   npx wrangler secret put PGS_OAUTH_CLIENT_SECRET
+# (Play Console > Play Games Services > 구성 > 사용자 인증 정보에서 만든
+#  **웹 애플리케이션** 클라이언트의 값. 안드로이드 클라이언트가 아니다 —
+#  안드로이드 쪽에는 시크릿이 없어서 auth code 교환을 못 한다.)
+# client_id 자체는 비밀이 아니지만, 아직 값이 없는 상태에서 자리표시자를
+# 커밋해두면 그대로 배포될 수 있어서 시크릿으로 같이 넣는다. 둘 중 하나라도
+# 비어 있으면 /link-account는 503 account_linking_unconfigured로 정직하게 거절한다.

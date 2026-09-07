@@ -20,10 +20,105 @@
 
 ## 미출시 (작업 중)
 
+**2026-09-07 · 계정 시스템 A단계(서버) 구현**
+
+[docs/account-plan.md](./docs/account-plan.md) 8절 A단계. **클라이언트(Godot)는
+건드리지 않았다** — PGS 플러그인·Gradle 빌드·JDK 17이 아직 없어서 B단계는 시작
+못 한다. 서버만 먼저 세워둔 것이다.
+
+- **[backend/shop/schema.sql](./backend/shop/schema.sql) /
+  [backend/leaderboard/schema.sql](./backend/leaderboard/schema.sql)** — `linked_devices`
+  표와 `idx_linked_devices_account` 인덱스 추가(설계 4-2절).
+  - `device_uid`가 PRIMARY KEY다. **이 제약이 `/link-account` 멱등성의 근거**라
+    바꾸지 말 것 — 같은 기기를 두 번 연결해도 두 번 처리되지 않는다.
+  - `outcome`은 `'adopted'`(계정이 비어서 기기 행을 옮김) 또는
+    `'discarded'`(계정에 데이터가 있어 사용자가 계정 쪽을 골랐고, 기기 행은
+    **그대로 남겨둠**) 둘 중 하나.
+  - 두 D1은 별개라 교차 트랜잭션이 안 된다. 그래서 **같은 표를 양쪽에 두고 각자
+    독립적으로 판단한다** — 한쪽이 `adopted`, 다른 쪽이 `discarded`인 상태가
+    정상적으로 존재할 수 있다.
+  - 기존 테이블의 `uid` 컬럼은 **이름도 구조도 그대로 뒀다.** 연결 후 그 자리에
+    계정 id가 들어갈 뿐이라 스키마 변경 없이 배포된다.
+
+- **[backend/shop/src/index.js](./backend/shop/src/index.js) /
+  [backend/leaderboard/src/index.js](./backend/leaderboard/src/index.js)** —
+  `verifiedAccountId()`와 `POST /link-account`(`handleLinkAccount`) 신설.
+  - ⚠️ **클라이언트가 보낸 player ID는 어디서도 읽지 않는다**(설계 4-1절). 요청에는
+    `auth_code`만 받고, 서버가 `oauth2.googleapis.com/token` →
+    `games.googleapis.com/games/v1/players/me`로 직접 교환해 얻은 `playerId`만 쓴다.
+    클라이언트 말을 믿으면 남의 ID를 적어 보내 그 계정의 픽을 쓸 수 있다.
+    **이 검증을 우회하는 지름길(요청 본문의 player ID/account_id 사용)을 넣지 말 것.**
+  - 계정 id는 `g:` + playerId 형태로 기존 `uid` 컬럼에 들어간다. **이 접두사는
+    저장되는 값의 일부라 바꾸면 기존 연결이 전부 깨진다.** 양쪽 워커가 같은 값을
+    써야 클라이언트가 하나의 uid로 두 워커를 부를 수 있다.
+  - 시크릿은 `PGS_OAUTH_CLIENT_ID` / `PGS_OAUTH_CLIENT_SECRET` 둘 다
+    `wrangler secret put`으로 넣는다(평문 vars 금지 —
+    [backend/*/wrangler.toml](./backend/shop/wrangler.toml)에 주석으로 적어뒀다).
+    client_id 자체는 비밀이 아니지만 **자리표시자를 커밋해두면 그대로 배포될 수
+    있어서** 같이 시크릿으로 뒀다. 둘 중 하나라도 비면 `503
+    account_linking_unconfigured`로 정직하게 거절한다(0이나 성공인 척하지 않는다).
+  - 처리 순서: 검증 → `linked_devices` 조회(있으면 **쓰기 없이** 기록된 값 반환) →
+    계정 데이터 유무 → 비었으면 입양 / 있으면 충돌.
+  - ⚠️ **충돌 시에는 정말로 아무것도 쓰지 않는다.** `status:"conflict"`와 양쪽 요약만
+    돌려준다. shop은 `{pix, owned_items}`, leaderboard는 `{clears, best_seconds}` —
+    **각 워커가 자기 DB 것만 돌려주므로 충돌 화면은 두 응답을 합쳐서 보여줘야 한다.**
+    기록이 없을 때 `best_seconds`는 0이 아니라 `null`이다(0으로 주면 "0초에 깼다"는
+    거짓말이 된다).
+  - ⚠️ **`choice`는 `"account"`만 받는다. "기기 데이터로 계정 덮어쓰기"는 일부러
+    만들지 않았고(`400 unsupported_choice`), 되살리지 말 것** — 계정 쪽에 실제
+    결제로 산 것이 있으면 돈을 지우는 조작이 된다(설계 4-3절).
+  - ⚠️ **어느 쪽을 골라도 행을 지우지 않는다.** `choice:"account"`는
+    `linked_devices`에 한 줄 쓰는 게 전부고 기기 행은 건드리지 않는다 — 진 쪽이
+    원래 uid 아래 남아 있어야 로그아웃으로 되돌릴 수 있다.
+  - 입양은 D1 `batch()`(단일 트랜잭션)로 UPDATE들과 `linked_devices` INSERT를 **같이**
+    실행한다. "행은 옮겼는데 연결 기록이 없다"(또는 그 반대)를 만들지 않기 위해서다.
+  - 입양에 `UPDATE OR IGNORE`를 쓴다. 설계 문서는 "`INSERT OR IGNORE` + **남은 행
+    삭제**"를 적어뒀지만 **그 '삭제'는 쓰지 않았다** — 같은 문서 4-3절의 "아무것도
+    지우지 않는다" 원칙과 정면으로 어긋나기 때문이다. `scores`의
+    `UNIQUE(uid, puzzle_date, difficulty)`나 `owned_items`/`daily_rewards` 등의
+    PK에 걸려 못 옮긴 행이 생기면 **기기 uid 아래 그대로 남기고**, 남은 행 수를
+    응답의 `leftover_device_rows`로 올려보내 조용히 묻히지 않게 한다.
+  - 멱등 조회를 **Google 검증 뒤에** 한다. 순서를 뒤집으면 남의 폰에 자기 구글
+    계정으로 로그인해서 그 폰에 기록된 `account_id`를 받아갈 수 있다. 기록된 계정과
+    방금 검증된 계정이 다르면 `409 device_linked_to_other_account`로 막는다.
+    **이 순서를 바꾸지 말 것.**
+  - 요청 한도는 양쪽 다 **STRICT**(10회/60초) — 재화가 걸린 쓰기이고 Google 호출까지
+    나간다(설계 4-4절).
+
+- **[backend/shop/README.md](./backend/shop/README.md) /
+  [backend/leaderboard/README.md](./backend/leaderboard/README.md)** — "계정 연결" 절 추가.
+  응답 4종, 오류 6종, **워커마다 새 auth code가 필요하다는 점**(auth code는 1회용이라
+  충돌 후 `choice`를 실어 다시 부를 때도 새로 받아야 한다), 알려진 한계(계정 갈아타기
+  `409`, 계정 삭제 경로 없음)를 적었다.
+
+- **검증**: `wrangler d1 execute --local`로 양쪽 DB에 시나리오를 직접 돌렸다 —
+  미연결 / 빈 계정 입양(shop 10행·leaderboard 5행이 전부 이동, leftover 0) /
+  데이터 있는 계정 충돌(요약만 반환, census가 호출 전후 동일) / `choice:"account"`
+  확정(기기 행 그대로 보존) / **`scores` UNIQUE 충돌 방어**(같은 (날짜, 난이도)
+  기록이 양쪽에 있는 상태에서 `UPDATE OR IGNORE`가 에러 없이 통과하고, 계정 기록은
+  보존되며 못 옮긴 기기 행이 지워지지 않음).
+  ⚠️ **Google 토큰 교환 경로(`verifiedAccountId`)는 여전히 실행해본 적이 없다.**
+  아래대로 PGS 구성과 시크릿은 들어갔지만, 실제 auth code는 클라이언트(B단계)가
+  있어야 만들 수 있다. **B단계에서 실기로 반드시 재검증할 것.**
+
+- **배포·구성 (2026-09-07, 같은 날 사람이 직접)** — 양쪽 D1에 스키마 적용, Play
+  Console PGS 구성, `PGS_OAUTH_CLIENT_ID`/`PGS_OAUTH_CLIENT_SECRET`을 양쪽 워커에
+  등록, 양쪽 배포까지 끝냈다. 등록된 내용(프로젝트 이름, Android 자격증명이 두 개인
+  이유, 테스터 목록이 두 군데인 것)은 [docs/account-plan.md](./docs/account-plan.md)
+  **7-1절**에 적어뒀다.
+  - ⚠️ **Godot은 `~/.android/debug.keystore`를 쓰지 않는다.** 에디터 설정이
+    `%APPDATA%/Godot/keystores/debug.keystore`를 가리킨다. 이걸 모르고 Android
+    Studio 쪽 지문을 등록하면 **디버그 빌드로 로그인이 안 된다** — 실제로 한 번
+    잘못 등록했다가 고쳤다. 그 키스토어 파일을 지우면 Godot이 새로 만들고 SHA-1이
+    바뀌므로 PGS에 재등록해야 한다.
+  - ⚠️ **Android OAuth 클라이언트는 패키지명 1개 + SHA-1 1개**라 출시본용과 디버그용
+    **두 개**를 만들어야 한다. 하나로 합치려 하지 말 것.
+
+
 **2026-09-07 · 계정 시스템 설계**
 
 - **[docs/account-plan.md](./docs/account-plan.md) 신설.** 남은 일 A절의 🔴 "계정
-  시스템이 없다"에 대한 설계다. **코드는 아직 없다.**
+  시스템이 없다"에 대한 설계다. (A단계 서버 구현은 위 항목 참고 — 이 글을 쓸 당시엔 코드가 없었다.)
 - 핵심 판단 셋:
   - **문제는 클라우드 세이브가 아니라 신원이 기기에 묶여 있는 것.** 픽·구매 기록은
     이미 D1에 안전한데, 그 행에 접근할 열쇠(`uid`)가 `user://settings.cfg`에만 있다.

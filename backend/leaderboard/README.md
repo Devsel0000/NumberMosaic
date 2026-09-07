@@ -209,3 +209,83 @@ npx wrangler d1 execute mosaic-leaderboard --remote \
 Workers 요청 10만/일, D1 읽기 500만행/일·쓰기 10만행/일(플랜에 따라 다를 수 있음).
 이 규모의 인디 게임 리더보드로는 충분히 여유 있음. 초과 시 Cloudflare 대시보드에서
 사용량 확인 후 유료 전환 검토.
+
+## 계정 연결 (Google Play Games Services)
+
+설계 전문은 [docs/account-plan.md](../../docs/account-plan.md). 여기는 서버가 실제로
+무엇을 하는지만 적는다.
+
+**아직 클라이언트가 없다.** PGS 플러그인·Gradle 빌드가 안 돼 있어서 A단계(서버)만
+만들어 뒀고, `PGS_OAUTH_CLIENT_ID` / `PGS_OAUTH_CLIENT_SECRET` 시크릿도 아직 비어
+있다. 그 상태에서 부르면 `503 account_linking_unconfigured`로 정직하게 거절한다.
+
+### 왜 auth code인가
+
+⚠️ **클라이언트가 보낸 player ID를 그대로 믿으면 안 된다.** 믿으면 아무나 남의
+player ID를 적어 보내서 그 계정의 픽을 쓸 수 있다. 그래서 클라이언트는 PGS의
+server-side access로 받은 **auth code만** 보내고, 서버가 직접 교환해서 얻은
+player ID만 신뢰한다:
+
+1. `POST https://oauth2.googleapis.com/token` — auth code → access token
+2. `GET https://games.googleapis.com/games/v1/players/me` — access token → `playerId`
+
+계정 id는 `g:` + playerId 형태로 기존 `uid` 컬럼에 그대로 들어간다. **이 접두사는
+저장되는 값의 일부라 바꾸면 기존 연결이 전부 깨진다.** shop / leaderboard 양쪽이
+같은 값을 써야 클라이언트가 하나의 uid로 두 워커를 부를 수 있다.
+
+### `POST /link-account`
+
+```json
+{ "device_uid": "…", "auth_code": "…", "choice": "account" }
+```
+
+`choice`는 선택. 응답은 세 가지다:
+
+| 상황 | 응답 |
+|---|---|
+| 이 `device_uid`가 이미 `linked_devices`에 있음 | `{"status":"linked","already_linked":true,"account_id":…,"outcome":…}` — **아무것도 쓰지 않는다**(멱등) |
+| 계정에 데이터가 **없음** | 입양(adopt). 기기 uid의 행을 전부 `account_id`로 옮기고 `{"status":"linked","outcome":"adopted",…}` |
+| 계정에 데이터가 **있음** + `choice` 없음 | `{"status":"conflict","account_id":…,"device":{…},"account":{…}}` — **아무것도 쓰지 않는다** |
+| 계정에 데이터가 **있음** + `choice:"account"` | 연결만 기록. `{"status":"linked","outcome":"discarded",…}` |
+
+⚠️ **어느 쪽을 골라도 행을 지우지 않는다.** "버린다"는 건 삭제가 아니라 가리키지
+않는 것이다 — 진 쪽 행은 원래 uid 아래 그대로 남아서, 로그아웃하면 기기 데이터가
+다시 보인다.
+
+⚠️ **"기기 데이터로 계정 덮어쓰기"(`choice:"device"`)는 일부러 만들지 않았다.**
+계정 쪽에 실제 결제로 산 것이 있으면 그건 돈을 지우는 조작이고, 되돌릴 수 없는
+파괴적 선택은 사용자에게 물어서도 안 된다. `400 unsupported_choice`로 거절한다.
+**되살리지 말 것.**
+
+### 두 워커를 따로 부른다
+
+shop / leaderboard는 별개 D1이라 **교차 트랜잭션이 안 된다.** 그래서 같은
+`linked_devices` 표를 양쪽에 두고 각자 독립적으로 판단한다:
+
+- 충돌 요약도 각자 자기 것만 돌려준다 — shop은 `{pix, owned_items}`,
+  leaderboard는 `{clears, best_seconds}`. **충돌 화면은 두 응답을 합쳐서 보여준다.**
+- 한쪽이 `adopted`이고 다른 쪽이 `discarded`인 상태가 정상적으로 존재할 수 있다.
+  그래도 아무것도 잃지 않는다 — 입양은 그 DB의 계정 쪽이 비었을 때만 하기 때문이다.
+- **auth code는 1회용이라 워커마다 새 코드가 필요하다.** 충돌 화면에서 사용자가
+  고른 뒤 `choice`를 실어 다시 부를 때도 마찬가지다 —
+  `requestServerSideAccess`를 그때 다시 부르면 된다.
+
+### 오류
+
+| 응답 | 뜻 |
+|---|---|
+| `400 invalid_device_uid` / `invalid_auth_code` | 비었거나 너무 길거나, `device_uid`가 `g:`로 시작함 |
+| `400 unsupported_choice` | `choice`가 `"account"`가 아님(위 참고) |
+| `401 invalid_auth_code` | Google이 코드를 거절 — 이미 썼거나 만료됨. 새 코드로 재시도 |
+| `409 device_linked_to_other_account` | 이 기기가 이미 **다른** 계정에 연결돼 있다. 연결 해제 경로는 아직 없다(설계 9절) |
+| `502 token_exchange_failed` / `player_lookup_failed` | Google 쪽 호출 실패 |
+| `503 account_linking_unconfigured` | PGS 시크릿이 아직 안 들어감 |
+
+한도는 **STRICT**(10회/60초) — 재화가 걸린 쓰기이고 Google 호출까지 나간다.
+
+### 알려진 한계
+
+- 같은 기기에서 **다른 구글 계정으로 갈아타면** `409`로 막힌다. 연결 해제(로그아웃
+  후 재연결) 경로가 아직 없다.
+- 계정 삭제 요청(GDPR/Play 정책) 처리 경로도 없다. 만들 때 `linked_devices`까지
+  같이 지워야 한다.

@@ -1,7 +1,9 @@
 # 계정 시스템 계획 (Google Play Games Services)
 
-**상태: 계획만 세운 단계. 코드는 아직 없다.**
+**상태: A단계(서버)는 구현됐다. B·C단계(클라이언트/클라우드 세이브)는 아직 계획뿐이다.**
 [CHANGELOG.md](../CHANGELOG.md)의 "남은 일" A절 🔴 항목 "계정 시스템이 없다"에 대한 설계다.
+A단계 구현 내용과 설계에서 달라진 점은 8절 A항목, [CHANGELOG.md](../CHANGELOG.md) 미출시 절,
+[backend/shop/README.md](../backend/shop/README.md)의 "계정 연결" 절 참고.
 
 ## 1. 왜 필요한가
 
@@ -197,19 +199,90 @@ Cloudflare 무료 플랜은 **Workers 요청 10만/일, D1 읽기 500만행/일�
 - [ ] `export_presets.cfg`의 `gradle_build/use_gradle_build`를 **`true`로** + 안드로이드
       빌드 템플릿 설치. 플러그인은 Gradle 빌드에서만 동작한다.
 - [ ] **JDK 17 설치.** 지금 이 PC에는 JBR 21과 JDK 18뿐이다. Gradle 빌드는 17을 요구한다.
-- [ ] Play Console에서 PGS 구성 + **서명 키 SHA-1 등록**(디버그/릴리스 각각).
+- [x] Play Console에서 PGS 구성 + **서명 키 SHA-1 등록**(디버그/릴리스 각각).
+      2026-09-07 완료 — 등록된 내용은 아래 7-1절.
 - [ ] 플러그인: [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services)
       (Godot 4.x, 로그인·Snapshot 지원)
 - AdMob·Play Billing도 같은 Gradle 빌드를 요구하므로 **셋을 한 번에 붙이는 게 효율적이다.**
 
+### 7-1. Play Console PGS 구성 — 무엇이 어떻게 등록돼 있나 (2026-09-07 완료)
+
+다음에 열었을 때 "이 값 어디서 나왔지"를 다시 파헤치지 않도록 남긴다.
+
+| 항목 | 값 |
+|---|---|
+| PGS 프로젝트 | `daily-mosaic` (프로젝트 ID `797135415063`) |
+| 패키지명 | `com.devsel.dailymosaic` |
+| 상태 | **임시**(게시 안 함). 테스터로 등록된 계정만 로그인된다 — 개발 중엔 이게 맞다 |
+
+**⚠️ Android 자격증명이 두 개인 이유.** GCP의 Android OAuth 클라이언트는
+**패키지명 1개 + SHA-1 1개**만 갖는다. 그래서 서명 인증서가 둘이면 클라이언트도
+둘이어야 한다. 하나로 합치려 하지 말 것:
+
+| 용도 | SHA-1 출처 | 신규 설치에 사용 |
+|---|---|---|
+| 출시본 | Play Console이 채워준 값 | ✅ 체크 |
+| **로컬 디버그 빌드** | 아래 Godot 디버그 키스토어 | ❌ 체크 안 함 |
+
+**⚠️ Godot은 Android Studio의 디버그 키스토어를 쓰지 않는다.** 에디터 설정이
+자기 것을 가리킨다:
+
+```
+export/android/debug_keystore = C:/Users/kts64/AppData/Roaming/Godot/keystores/debug.keystore
+export/android/debug_keystore_pass = android
+```
+
+그래서 `~/.android/debug.keystore`의 지문을 등록하면 **디버그 빌드로 로그인이
+안 된다.** 실제로 쓰이는 값은 이쪽이다:
+
+```
+SHA-1  77:68:56:45:B9:3C:47:81:C7:DF:A0:9C:A2:D2:E6:58:89:B7:E4:0A
+       (소유자 CN=Godot, O=Stichting Godot — Godot이 만든 키가 맞다는 표시)
+```
+
+다시 뽑으려면:
+
+```
+keytool -list -v -keystore "%APPDATA%\Godot\keystores\debug.keystore" \
+        -alias androiddebugkey -storepass android
+```
+
+⚠️ **이 키스토어 파일을 지우면 Godot이 새로 만들고 SHA-1이 바뀐다.** 그러면 PGS에
+지문을 다시 등록해야 로그인이 된다. 백업해두는 게 좋다.
+
+**테스터 목록이 두 군데다.** 둘 다 본인 계정이 들어가야 한다. 하나만 넣으면
+로그인이 에러 메시지 없이 실패해서 원인 찾기가 고약하다:
+
+- Play Console → PGS → **테스터**
+- GCP → OAuth 동의 화면 → **테스트 사용자** (동의 화면이 "테스트 중" 상태인 동안)
+
+**시크릿은 게임 서버(웹 애플리케이션) 클라이언트 값이다.** Android 클라이언트에는
+시크릿이 아예 없어서 auth code 교환을 못 한다. 양쪽 워커에 각각 넣었다(총 4번) —
+D1이 별개라 워커도 각자 시크릿을 갖는다.
+
+**출시 전에 할 것:** OAuth 동의 화면이 "테스트 중"이면 테스트 사용자 100명 제한이
+걸린다. 프로덕션으로 게시해야 일반 사용자가 로그인할 수 있다. PGS 프로젝트도
+"게시"해야 한다.
+
 ## 8. 작업 순서
 
-**A. 서버 (플러그인 없이도 가능 — 여기부터)**
-1. `linked_devices` 표를 양쪽 `schema.sql`에 추가
-2. auth code → player ID 검증 함수 (Google 토큰 교환)
-3. `POST /link-account` — 멱등 처리 + 입양 / **충돌 시 양쪽 요약 반환(쓰기 없음)**
-4. `wrangler d1 execute`로 로컬 DB에 시나리오 3종 수동 검증
-   (미연결 / 빈 계정 입양 / 데이터 있는 계정 폐기)
+**A. 서버 (플러그인 없이도 가능 — 여기부터)** — ✅ 완료
+1. ✅ `linked_devices` 표를 양쪽 `schema.sql`에 추가
+2. ✅ auth code → player ID 검증 함수 (Google 토큰 교환).
+   ⚠️ **토큰 교환 경로는 아직 실행해본 적이 없다** — PGS 구성이 없어 실제 auth code를
+   만들 수 없다. B단계에서 실기로 재검증할 것.
+3. ✅ `POST /link-account` — 멱등 처리 + 입양 / **충돌 시 양쪽 요약 반환(쓰기 없음)**
+4. ✅ `wrangler d1 execute`로 로컬 DB에 시나리오 검증
+   (미연결 / 빈 계정 입양 / 데이터 있는 계정 충돌 / choice 확정 / scores UNIQUE 충돌 방어)
+
+구현하면서 이 문서와 달라진 점 셋:
+- 입양에 "INSERT OR IGNORE + 남은 행 삭제" 대신 **`UPDATE OR IGNORE` + 남은 행 보존**을
+  썼다. 그 '삭제'는 4-3절의 "아무것도 지우지 않는다"와 어긋난다. 못 옮긴 행은 기기 uid
+  아래 그대로 두고 개수를 `leftover_device_rows`로 응답에 싣는다.
+- 충돌 요약은 **워커마다 자기 것만** 돌려준다(shop: `pix`/`owned_items`,
+  leaderboard: `clears`/`best_seconds`). 4-3절 예시처럼 넷을 한 응답에 담으려면
+  교차 DB 조회가 필요한데 그게 안 되는 게 4-2절의 전제다. **화면에서 합친다.**
+- auth code는 1회용이라 **워커마다 새 코드가 필요하다**(5절 2번 흐름에 반영할 것).
 
 **B. 클라이언트 (플러그인 필요)**
 5. Gradle 빌드 전환 + JDK 17 + 플러그인 설치
@@ -231,3 +304,7 @@ Cloudflare 무료 플랜은 **Workers 요청 10만/일, D1 읽기 500만행/일�
   사용자가 리더보드에 뜨는 이름을 게임 안에서 못 바꾸게 된다.
 - **PGS를 지원하지 않는 기기/지역**이 있다. 로그인을 관문으로 만들지 않기로 한 이유다.
 - 계정 삭제 요청(GDPR/Play 정책) 처리 경로가 없다. `linked_devices`까지 같이 지워야 한다.
+- **연결 해제(로그아웃 후 다른 계정으로 재연결) 경로가 없다.** 지금은 이미 연결된 기기에
+  다른 구글 계정으로 로그인하면 `409 device_linked_to_other_account`로 막는다 —
+  기록된 account_id를 그냥 돌려주면 남의 폰에 자기 계정으로 로그인해 그 사람 픽을
+  쓸 수 있어서 막아둔 것이다. 푸는 방법(해제 API? 기기 uid 재발급?)은 아직 안 정했다.

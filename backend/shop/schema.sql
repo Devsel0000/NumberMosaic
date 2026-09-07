@@ -86,3 +86,31 @@ CREATE TABLE IF NOT EXISTS pix_spends (
 );
 
 CREATE INDEX IF NOT EXISTS idx_pix_spends_uid ON pix_spends(uid, spent_at);
+
+-- ---------- 계정 연결 (Google Play Games Services) ----------
+--
+-- 어떤 기기 uid가 어떤 계정(account_id)에 흡수됐는지. device_uid가 PRIMARY KEY라
+-- 같은 기기를 두 번 연결해도 두 번 처리되지 않는다 — POST /link-account 멱등성의
+-- 근거가 이 제약이다.
+--
+-- outcome:
+--   'adopted'   — 계정에 데이터가 없어서 기기 uid의 행을 전부 account_id로 옮겼다.
+--   'discarded' — 계정에 이미 데이터가 있어서 사용자가 "계정 데이터로 계속"을 골랐다.
+--                 기기 행은 **지우지 않고** 원래 uid 아래 그대로 둔다(로그아웃하면
+--                 기기 데이터가 그대로 다시 보인다). docs/account-plan.md 4-3절.
+--
+-- shop / leaderboard는 별개 D1이라 교차 트랜잭션이 안 된다. 그래서 양쪽에 같은
+-- 표를 두고 각자 독립적으로 판단한다 — 한쪽이 'adopted'이고 다른 쪽이
+-- 'discarded'인 상태가 정상적으로 존재할 수 있다(설계 4-2절).
+--
+-- 기존 테이블의 uid 컬럼은 이름도 구조도 그대로 둔다. 연결 후에는 그 자리에
+-- account_id가 들어갈 뿐이라 스키마 변경 없이 배포된다.
+CREATE TABLE IF NOT EXISTS linked_devices (
+  device_uid TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  linked_at  INTEGER NOT NULL,
+  outcome    TEXT NOT NULL   -- 'adopted' | 'discarded'
+);
+
+CREATE INDEX IF NOT EXISTS idx_linked_devices_account
+  ON linked_devices(account_id);
