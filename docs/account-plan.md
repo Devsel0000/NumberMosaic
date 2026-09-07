@@ -196,9 +196,12 @@ Cloudflare 무료 플랜은 **Workers 요청 10만/일, D1 읽기 500만행/일�
 
 ## 7. 전제 조건
 
-- [ ] `export_presets.cfg`의 `gradle_build/use_gradle_build`를 **`true`로** + 안드로이드
-      빌드 템플릿 설치. 플러그인은 Gradle 빌드에서만 동작한다.
-- [ ] **JDK 17 설치.** 지금 이 PC에는 JBR 21과 JDK 18뿐이다. Gradle 빌드는 17을 요구한다.
+- [x] `export_presets.cfg`의 `gradle_build/use_gradle_build`를 **`true`로** + 안드로이드
+      빌드 템플릿 설치(`android/`). 플러그인은 Gradle 빌드에서만 동작한다. 2026-09-08 완료.
+- [x] ~~**JDK 17 설치.**~~ **필요 없었다.** Android Studio가 번들한 **JBR 21**로 Gradle
+      빌드가 그대로 됐다(2026-09-08, `android_debug.apk` 생성 확인). 에디터 설정의
+      `export/android/java_sdk_path`가 `C:/Program Files/Android/Android Studio/jbr`을
+      가리키고 있어서다. **JDK 18은 LTS가 아니라 AGP가 안 받으니 그쪽으로 바꾸지 말 것.**
 - [x] Play Console에서 PGS 구성 + **서명 키 SHA-1 등록**(디버그/릴리스 각각).
       2026-09-07 완료 — 등록된 내용은 아래 7-1절.
 - [ ] 플러그인: [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services)

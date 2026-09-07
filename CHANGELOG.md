@@ -20,7 +20,28 @@
 
 ## 미출시 (작업 중)
 
-(없음 — 전부 커밋됨)
+**2026-09-08 · Gradle 빌드로 전환 (플러그인 사전작업)**
+
+PGS·AdMob·Play Billing 플러그인은 전부 Gradle 빌드에서만 동작한다
+([docs/account-plan.md](./docs/account-plan.md) 7절). B단계를 시작하려면 먼저 이걸
+켜야 해서 전환했다.
+
+- **[export_presets.cfg](./export_presets.cfg)** — `gradle_build/use_gradle_build`를
+  `false` → **`true`**. 이제 미리 빌드된 APK 템플릿에 얹는 게 아니라 프로젝트 안
+  `android/`에서 Gradle이 직접 빌드한다.
+- **`android/`** — 안드로이드 빌드 템플릿 설치. `.gitignore`가 `android/build/`와
+  `android/.gradle/`를 이미 제외하고 있어서 실제로 커밋되는 건 `.build_version`
+  한 줄뿐이다(엔진/템플릿 버전 불일치 감지용이라 커밋해야 한다).
+- **[docs/account-plan.md](./docs/account-plan.md) 7절 정정** — ⚠️ **JDK 17은 설치할
+  필요가 없었다.** 문서에 "Gradle 빌드는 17을 요구한다"고 적어뒀지만, Android
+  Studio가 번들한 **JBR 21**로 그대로 빌드된다(`android_debug.apk` 생성 확인).
+  에디터 설정의 `export/android/java_sdk_path`가 이미 그 JBR을 가리키고 있어서다.
+  **JDK 18로 바꾸지 말 것** — LTS가 아니라 AGP가 안 받는다.
+
+참고로 이전까지 실기 테스트가 되던 건 **내보내기 템플릿**(미리 빌드된 엔진
+바이너리) 덕분이고, 그 경로는 JDK를 아예 거치지 않는다. **안드로이드 빌드 템플릿**과는
+다른 물건이다 — 이름이 비슷해서 헷갈린다.
+
 
 ---
 
