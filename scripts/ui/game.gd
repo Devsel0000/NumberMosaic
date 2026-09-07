@@ -17,10 +17,15 @@ const PUZZLE_COMPLETE_SCENE := "res://scenes/PuzzleComplete.tscn"
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const SHOP_SCENE := "res://scenes/Shop.tscn"
 
-const CELL_MIN_SIZE := 24
-const CELL_MAX_SIZE := 64
+# 기준 해상도를 540 -> 384로 낮추면서 같은 비율(0.711)로 줄인 값이다
+# (24 -> 17, 64 -> 46). **격자는 다른 UI와 달리 커지면 안 된다** — 큰 격자는
+# 이미 화면 폭이 물리적 한계라, 클램프를 그대로 두면 20x20에서 계산값(17)이
+# 최소값(24)으로 올려쳐져 격자가 뷰포트(384)보다 넓어지고 잘린다.
+# 실측: 20x20은 (384-32)/20 = 17.6 -> 17, 격자 340 <= 384로 들어온다.
+const CELL_MIN_SIZE := 17
+const CELL_MAX_SIZE := 46
 # 격자에 세로로 내줄 뷰포트 비율. TopBar/힌트 트레이/툴바가 실제로 차지하는
-# 고정 픽셀 높이는 프로젝트 기준 해상도(540x960)에서 약 203px이고, 이 값은
+# 고정 픽셀 높이는 예전 기준 해상도(540x960)에서 약 203px이고, 이 값은
 # 화면 폭과 무관하다 — 즉 "그릴 수 있는 실제 최대 세로 공간"은 항상
 # (뷰포트 높이 - 203)이고, 그 비율은 뷰포트가 960일 때 약 0.79다.
 #
@@ -35,7 +40,9 @@ const CELL_MAX_SIZE := 64
 const GRID_HEIGHT_RATIO := 0.6
 const WRONG_FLASH_SECONDS := 0.4
 # 6개가 한 줄에 들어가야 해서 44(UIKit.MIN_TOUCH)까지는 못 키우지만,
-# 34는 실제 폰에서 약 4.3mm라 너무 작았다. 6×42 + 간격 5×10 + 여백 36 = 338 < 540.
+# 34는 실제 폰에서 약 4.3mm라 너무 작았다. 6×42 + 간격 5×10 + 여백 36 = 338.
+# 기준 해상도가 384로 내려간 뒤에도 338 < 384라 여전히 한 줄에 들어간다(여유 46px).
+# 이 값을 키우거나 기준 폭을 더 낮추면 6개가 줄바꿈된다 — 둘 다 하지 말 것.
 const MEMO_SWATCH_SIZE := 42
 const TOAST_SECONDS := 1.6
 

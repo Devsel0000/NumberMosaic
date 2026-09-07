@@ -32,8 +32,17 @@ AdManager="*res://scripts/autoload/AdManager.gd"
 
 [display]
 
-window/size/viewport_width=540
-window/size/viewport_height=960
+; 기준 해상도. 안드로이드 실기(1080x2340, density 450 = 384x832dp)에서 재보니
+; 540 폭은 1 논리픽셀 = 0.711dp라, 44px로 잡은 터치 타깃이 실제로는 31dp였다
+; (안드로이드 권장 48dp). 384로 낮추면 **1 논리픽셀 = 1dp**가 되어 코드의 px
+; 값을 그대로 dp로 읽을 수 있다. 세로는 9:16을 유지한 값(384 x 16/9).
+; 이 값을 다시 올리면 화면 전체가 그만큼 작아진다.
+window/size/viewport_width=384
+window/size/viewport_height=683
+; 데스크톱에서만 창을 2배로 띄운다(기준 해상도는 그대로). 안 그러면 에디터에서
+; 실행할 때 384x683짜리 손톱만 한 창이 뜬다.
+window/size/window_width_override=768
+window/size/window_height_override=1366
 window/energy_saving/keep_screen_on=false
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"

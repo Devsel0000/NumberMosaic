@@ -7,7 +7,9 @@ extends RefCounted
 
 # 누를 수 있는 요소의 최소 크기(논리 px).
 #
-# 안드로이드 권장치는 48dp인데, 이 프로젝트의 기준 해상도가 540 폭이라 보통 폰
+# 안드로이드 권장치는 48dp. 기준 해상도를 384 폭으로 낮춘 뒤로는 1 논리픽셀이
+# 곧 1dp라 이 값이 그대로 44dp다(예전 540 폭에서는 31dp였다). 예전 메모:
+# 이 프로젝트의 기준 해상도가 540 폭이라 보통 폰
 # (360dp 폭)에서는 **논리 1px ≈ 0.67dp**다. 즉 48dp를 맞추려면 논리 72px가
 # 필요하고, 그러면 지금 레이아웃이 전부 무너진다(툴바 4버튼, 메모 6색, 하단
 # 탭바가 한 줄에 안 들어감).
@@ -324,7 +326,7 @@ const TOP_BAR_MARGIN := 24
 # 제목과 타이머가 그 아래로 내려가게 한다 — 그 자리는 전체 화면 배경(ColorRect
 # 또는 테마 텍스처)이 이미 덮고 있으므로 따로 칠할 필요가 없다.
 #
-# get_display_safe_area()는 실제 화면 픽셀 단위라, 논리 해상도(540x960)에 맞춰
+# get_display_safe_area()는 실제 화면 픽셀 단위라, 논리 해상도에 맞춰
 # 환산해야 한다. 데스크톱에서는 보통 안전영역이 화면 전체라 0이 나온다.
 static func safe_area_top(node: Node) -> int:
 	var window_size := DisplayServer.window_get_size()
@@ -783,7 +785,10 @@ static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_cust
 	row.add_child(_build_tab_item(colors, "꾸미기", active_tab == "customize", on_customize))
 	row.add_child(_build_tab_item(colors, "상점", active_tab == "shop", on_shop))
 	row.add_child(_build_tab_item(colors, "홈", active_tab == "home", on_home))
-	row.add_child(_build_tab_item(colors, "리더보드", active_tab == "leaderboard", on_leaderboard))
+	# 라벨은 "순위" — 기준 해상도가 384라 탭 하나에 약 72px뿐이고, "리더보드"(4글자)는
+	# 잘릴 위험이 있다. 다른 탭이 1~3글자라 길이 균형도 이쪽이 낫다.
+	# (화면 제목은 그대로 "리더보드"다. active_tab id도 "leaderboard" 그대로.)
+	row.add_child(_build_tab_item(colors, "순위", active_tab == "leaderboard", on_leaderboard))
 	row.add_child(_build_tab_item(colors, "설정", active_tab == "settings", on_settings))
 
 	return panel
