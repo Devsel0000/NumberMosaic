@@ -145,8 +145,9 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
   apply_font()` → `Theme.default_font`를 루트에 적용). 화살표/연필 등 "아이콘
   대용 글자"(▸▾✎✕)는 커스텀 폰트에 없는 경우가 많아서 항상 엔진 기본 폰트로
   고정(`UIKit.pin_default_font()`) — 어떤 폰트를 골라도 아이콘은 안 깨짐.
-- **배경음악**: `res://assets/sounds/bgm.mp3`를 새 오토로드 `MusicManager`가
-  재생/반복. 없으면 조용히 무음.
+- **배경음악**: 녹턴 / 월광 3악장 2곡(`res://assets/sounds/{nocturne,moonlight}.mp3`)을
+  오토로드 `MusicManager`가 재생/반복하고, 꾸미기 화면에서 고른다. 없으면 조용히 무음.
+  둘 다 CC Public Domain(Classicals.de / Musopen) — THIRD_PARTY_NOTICES.md 참고.
 - **상점은 재화 전용**(탭 없는 한 페이지): 무료로 픽 받기(광고 시청) / 픽 충전(유료
   픽팩 4종) / 이용권(광고 제거 30일). 상단에 픽 잔액 표시(`ShopClient`, 아래 9-2번).
   예전엔 "단품" 탭이 꾸미기 화면과 똑같은 스와치 목록을 그리는 복제본이었는데,
@@ -256,7 +257,8 @@ scripts/autoload/  전역 싱글톤: GameManager, SettingsManager, SaveManager, 
 scripts/puzzle/    퍼즐 데이터 모델·생성기·솔버 (PuzzleModel, PuzzleGenerator, PuzzleSolver)
 scripts/ui/        화면별 스크립트(코드로 UI 조립) + 공용 헬퍼(palette.gd, ui_kit.gd, customize_presets.gd)
 assets/fonts/      폰트 3종(sans/serif/handwriting) — Noto 계열 서브셋(한자 제외, 한글 전체+영문 포함)
-assets/sounds/     배경음악(bgm.mp3, CC Public Domain — THIRD_PARTY_NOTICES.md 참고)
+assets/sounds/     배경음악 2곡(nocturne/moonlight.mp3, 14MB) + 효과음(sfx/), 전부 CC Public Domain
+                   raw/는 가공 전 원본이라 .gitignore (THIRD_PARTY_NOTICES.md 참고)
 docs/design/       Claude Design 목업 소스(.dc.html) — 화면 재작성 기준
 docs/              기획/설계 문서
 backend/leaderboard/  리더보드 API (Cloudflare Workers + D1) — 배포 절차는 해당 README

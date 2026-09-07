@@ -57,7 +57,7 @@ SOFTWARE.
 
 - https://godotengine.org/license (MIT License)
 
-## 배경음악 (assets/sounds/bgm.mp3)
+## 배경음악 (assets/sounds/nocturne.mp3, moonlight.mp3)
 
 - 출처: Classicals.de (https://www.classicals.de) — The Musopen Kickstarter
   Project가 녹음·제작해 퍼블릭 도메인으로 공개한 클래식 음원
@@ -66,3 +66,10 @@ SOFTWARE.
   상업적 이용 포함 자유롭게 복제·수정·배포·공연 가능
 - 법적 의무는 아니지만 배포자가 크레딧 표기를 요청함: "www.classicals.de"
 - 원본 라이선스 파일: `assets/sounds/Classicals.de - Licensing Information - CC PDM 1.0 - MO.rtf`
+- 수록곡:
+  - `nocturne.mp3` — 쇼팽 녹턴 Op.9 No.2 (4:37). 원본 그대로(재인코딩 없음).
+  - `moonlight.mp3` — 베토벤 피아노 소나타 14번 "월광" 3악장 Presto agitato (8:13).
+    256kbps → LAME VBR V2로 재인코딩했다(15.8MB → 9.6MB, 평균 155kbps).
+- ⚠️ **곡을 추가할 땐 작곡가가 아니라 녹음의 권리를 확인할 것.** 클래식은 악보가
+  퍼블릭 도메인이어도 **연주 녹음에는 별도의 저작인접권**이 붙는다. 상용 음반에서
+  리핑한 파일은 작곡가가 1800년대 사람이어도 배포할 수 없다.

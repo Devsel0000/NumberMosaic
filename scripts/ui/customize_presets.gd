@@ -173,9 +173,14 @@ const FONTS := [
 
 # 실제 음원 파일은 res://assets/sounds/<file> 에 두면 된다(SettingsManager.
 # apply_bgm() 참고).
+# 음원은 전부 Classicals.de / Musopen Kickstarter 녹음(CC PDM 1.0, 저작권 없음)이다.
+# 곡을 추가할 땐 **작곡가가 아니라 녹음의 권리**를 확인할 것 — 클래식은 악보가
+# 퍼블릭 도메인이어도 연주 녹음에는 별도 저작인접권이 붙는다(상용 음반 금지).
+# 출처 표기는 THIRD_PARTY_NOTICES.md에 있다.
 const BGM_TRACKS := [
 	{"id": "none", "name": "끄기", "file": ""},
-	{"id": "default", "name": "기본 음악", "file": "bgm.mp3"},
+	{"id": "nocturne", "name": "녹턴", "file": "nocturne.mp3"},
+	{"id": "moonlight", "name": "월광 3악장", "file": "moonlight.mp3"},
 ]
 
 # 게임 화면 힌트 버튼의 이름/가격 표시용. 실제 차감 금액은 항상 서버

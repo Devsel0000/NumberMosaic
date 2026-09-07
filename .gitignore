@@ -44,3 +44,7 @@ backend/*/.dev.vars
 # 다시 구우려면: 중앙 9:16 크롭 -> 1080x1920 -> 휘도 대역 압축 -> 저장본 실측
 # (CHANGELOG.md의 "assets/themes/" 절 참고).
 assets/themes/_source/
+
+# 음원 원본 (합계 98MB). 게임에 들어가는 건 가공본 assets/sounds/*.mp3(9.4MB)뿐이다.
+# 테마 텍스처 원본과 같은 정책 — 다시 인코딩할 때만 필요하므로 로컬에만 둔다.
+assets/sounds/raw/

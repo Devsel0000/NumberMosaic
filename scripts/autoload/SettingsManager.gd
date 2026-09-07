@@ -238,6 +238,11 @@ func load_settings() -> void:
 	font_color_id = config.get_value("customize", "font_color_id", font_color_id)
 	font_id = config.get_value("customize", "font_id", font_id)
 	bgm_id = config.get_value("customize", "bgm_id", bgm_id)
+	# 옛 세이브 마이그레이션: 유일한 곡이던 "default"(bgm.mp3)가 없어지고 녹턴/월광
+	# 두 곡으로 바뀌었다. 그냥 두면 CustomizePresets.find()가 목록 첫 항목인 "끄기"로
+	# 폴백해서, 음악을 켜뒀던 사용자가 영문도 모른 채 무음이 된다.
+	if bgm_id == "default":
+		bgm_id = "nocturne"
 	bgm_volume = clampf(config.get_value("audio", "bgm_volume", bgm_volume), 0.0, 1.0)
 	sfx_volume = clampf(config.get_value("audio", "sfx_volume", sfx_volume), 0.0, 1.0)
 	vibration_enabled = config.get_value("audio", "vibration_enabled", vibration_enabled)
