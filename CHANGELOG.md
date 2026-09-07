@@ -62,12 +62,17 @@
 
 - **[project.godot](./project.godot)** — AdMob 플러그인 활성화.
 
-**아직 안 된 것 (없으면 광고가 안 뜬다):**
-1. `AdManager.REWARDED_AD_UNIT_ID` / `INTERSTITIAL_AD_UNIT_ID`가 비어 있다.
-   AdMob 콘솔의 광고 단위 ID(`ca-app-pub-…/…`, 슬래시 쪽).
-2. 프로젝트 설정 > Admob > Android에 **앱 ID**(`ca-app-pub-…~…`, 물결 쪽)를 넣어야
-   한다. 광고 단위 ID와 다른 값이다.
-3. EEA 사용자용 **UMP 동의 화면**(GDPR)이 없다. AdMob 정책상 필요하다.
+광고 단위 ID 두 개(`AdManager`)와 앱 ID(`project.godot`의
+`admob/general/android/app_id`)를 넣었다.
+⚠️ **앱 ID를 안 넣으면 구글 테스트 앱 ID가 기본값으로 그대로 나간다** —
+플러그인의 기본값이 `ca-app-pub-3940256099942544~3347511713`이라 비워두면
+조용히 남의 테스트 ID로 빌드된다.
+
+**아직 안 된 것:**
+1. ⚠️ `AdManager.TEST_DEVICE_IDS`가 비어 있다. **자기 앱의 실제 광고를 보거나
+   누르면 무효 트래픽으로 AdMob 계정이 정지될 수 있다.** 앱을 한 번 실행하면
+   logcat에 기기 ID가 찍히니 그걸 넣고 테스트할 것.
+2. EEA 사용자용 **UMP 동의 화면**(GDPR)이 없다. AdMob 정책상 필요하다.
 
 ⚠️ **런타임 미검증** — 이 환경에 Godot이 없다(CLAUDE.md). 정적으로 확인한 것은
 플러그인 클래스 17개가 실제로 `addons/admob/gdscript/`에 존재하는지, 메서드

@@ -22,8 +22,8 @@ signal ad_watch_failed(reason: String)
 #
 # 비어 있으면 광고 기능 전체가 "이용 불가"로 동작한다 — 안 되는 걸 되는 척하지
 # 않는다(CLAUDE.md). 빈 문자열로 load()를 부르면 매번 실패 콜백만 돈다.
-const REWARDED_AD_UNIT_ID := ""
-const INTERSTITIAL_AD_UNIT_ID := ""
+const REWARDED_AD_UNIT_ID := "ca-app-pub-1484344204408921/3894520654"
+const INTERSTITIAL_AD_UNIT_ID := "ca-app-pub-1484344204408921/4809913431"
 
 # ⚠️ **개발 중에는 반드시 이 목록에 자기 기기를 넣어라.** 자기 앱의 실제 광고를
 # 직접 보거나 누르면 AdMob 정책 위반(무효 트래픽)으로 **계정이 정지될 수 있다.**

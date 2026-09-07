@@ -56,3 +56,7 @@ locale/translations=PackedStringArray("res://addons/admob/gdscript/sample/transl
 renderer/rendering_method="mobile"
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(1, 1, 0.941176, 1)
+
+[admob]
+
+general/android/app_id="ca-app-pub-1484344204408921~7833765665"
