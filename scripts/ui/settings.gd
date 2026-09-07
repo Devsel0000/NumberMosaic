@@ -62,7 +62,6 @@ func _build_ui() -> void:
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margin.add_child(content)
 
-	content.add_child(_build_difficulty_section())
 	content.add_child(_build_toggle_row(
 		"도전 모드",
 		"오답 표시 + 실수 %d회 제한. 데일리 퍼즐은 항상 도전 모드로 진행됩니다." % GameManager.mistake_limit,
@@ -86,31 +85,6 @@ func _build_top_bar() -> MarginContainer:
 	margin.add_child(UIKit.styled_label("설정", _colors.text_primary, 20))
 
 	return margin
-
-func _build_difficulty_section() -> VBoxContainer:
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
-	vbox.add_child(UIKit.styled_label("난이도", _colors.text_primary, 15))
-
-	var is_custom := SettingsManager.difficulty == SettingsManager.Difficulty.CUSTOM
-	vbox.add_child(_build_toggle_row(
-		"커스텀 난이도 사용",
-		"켜면 아래 슬라이더로 격자 크기와 단서 공개 비율을 직접 조절할 수 있어요. 끄면 보통 난이도로 돌아갑니다. 쉬움/보통/어려움 프리셋은 홈 화면에서 바로 고를 수 있어요.",
-		is_custom,
-		_on_custom_toggle_pressed
-	))
-
-	if is_custom:
-		vbox.add_child(_build_slider_row(
-			"격자 크기", SettingsManager.MIN_GRID_SIZE, SettingsManager.MAX_GRID_SIZE, 1, SettingsManager.grid_size,
-			_on_grid_size_changed, func(v: float) -> String: return "%d×%d" % [int(v), int(v)]
-		))
-		vbox.add_child(_build_slider_row(
-			"단서 공개 비율 (낮을수록 어려움)", 0.0, 1.0, 0.05, SettingsManager.clue_reveal_ratio,
-			_on_clue_reveal_changed, func(v: float) -> String: return "%d%%" % int(round(v * 100.0))
-		))
-
-	return vbox
 
 # 소리 / 진동 / 알림. 볼륨 두 개는 즉시 반영된다 — 배경음악은 곡을 다시 로드하지
 # 않고 볼륨만 바꾸고(MusicManager.apply_volume), 효과음은 슬라이더를 놓는 순간
@@ -362,16 +336,6 @@ func _on_customize_pressed() -> void:
 func _on_leaderboard_pressed() -> void:
 	get_tree().change_scene_to_file(LEADERBOARD_SCENE)
 
-func _on_custom_toggle_pressed(pressed: bool) -> void:
-	if pressed:
-		SettingsManager.apply_difficulty(SettingsManager.Difficulty.CUSTOM)
-	else:
-		SettingsManager.apply_difficulty(SettingsManager.Difficulty.NORMAL)
-	SettingsManager.save_settings()
-	_refresh()
-
-# 슬라이더는 드래그하는 동안 초당 수십 번 불린다. 값은 즉시 반영하되 디스크
-# 쓰기는 SettingsManager가 모아서 한 번만 한다(request_save).
 func _on_bgm_volume_changed(value: float) -> void:
 	SettingsManager.bgm_volume = clampf(value, 0.0, 1.0)
 	# 곡을 다시 로드하지 않고 볼륨만 바꾼다 — refresh()를 부르면 슬라이더를 움직일
@@ -394,16 +358,6 @@ func _on_notifications_toggled(pressed: bool) -> void:
 	SettingsManager.notifications_enabled = pressed
 	SettingsManager.save_settings()
 
-func _on_grid_size_changed(value: float) -> void:
-	SettingsManager.grid_size = clampi(int(value), SettingsManager.MIN_GRID_SIZE, SettingsManager.MAX_GRID_SIZE)
-	SettingsManager.request_save()
-
-func _on_clue_reveal_changed(value: float) -> void:
-	SettingsManager.clue_reveal_ratio = clampf(value, 0.0, 1.0)
-	SettingsManager.request_save()
-
-# Q-02 결정: 진행 중인 퍼즐이 있을 때 도전 모드 기본값을 바꾸면, 이중 확인 후
-# 진행 중인 판을 초기화한다(실수로 우연히 초기화되는 일이 없도록).
 func _on_challenge_toggle_pressed(button_pressed: bool) -> void:
 	if button_pressed != SettingsManager.challenge_mode_default and SaveManager.has_saved_game():
 		var confirmed: bool = await _confirm_twice(

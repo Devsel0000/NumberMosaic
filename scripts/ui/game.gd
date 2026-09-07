@@ -17,12 +17,14 @@ const PUZZLE_COMPLETE_SCENE := "res://scenes/PuzzleComplete.tscn"
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const SHOP_SCENE := "res://scenes/Shop.tscn"
 
-# 기준 해상도를 540 -> 384로 낮추면서 같은 비율(0.711)로 줄인 값이다
-# (24 -> 17, 64 -> 46). **격자는 다른 UI와 달리 커지면 안 된다** — 큰 격자는
-# 이미 화면 폭이 물리적 한계라, 클램프를 그대로 두면 20x20에서 계산값(17)이
-# 최소값(24)으로 올려쳐져 격자가 뷰포트(384)보다 넓어지고 잘린다.
-# 실측: 20x20은 (384-32)/20 = 17.6 -> 17, 격자 340 <= 384로 들어온다.
-const CELL_MIN_SIZE := 17
+# 하한이 22인 이유: 이보다 작으면 칸 안에 여백(CELL_TEXT_PADDING)과 읽을 수 있는
+# 글자를 같이 넣을 수 없다. 22는 16x16이 자연스럽게 갖는 칸 크기이기도 해서,
+# 20x20도 **16x16과 완전히 같은 규격**(칸 22 / 글자 8 / 여백 6)으로 그려진다.
+#
+# 그 결과 20x20은 격자 폭이 440으로 뷰포트(384)보다 넓다. **이건 의도된 것이다** —
+# 칸을 더 줄여서 화면에 우겨넣는 대신, 처음 표시할 때 줌을 낮춰서 맞춘다
+# (_fit_zoom_for 참고). 사용자가 핀치로 확대하면 조작 가능한 크기가 된다.
+const CELL_MIN_SIZE := 22
 const CELL_MAX_SIZE := 46
 # 칸 안쪽 여백(논리px = dp). 클루 숫자가 칸 모서리에 닿지 않게 하는 고정 여백이다.
 # 칸 크기는 격자 크기와 화면에 따라 변하지만 이 여백은 변하지 않는다 — 20x20처럼
@@ -97,6 +99,8 @@ var _zoom := 1.0
 var _touch_points: Dictionary = {}
 var _pinch_start_distance := 0.0
 var _pinch_start_zoom := 1.0
+# _build_grid()가 계산한 격자 실폭. _capture_grid_home()이 맞춤 줌을 걸고 0으로 되돌린다.
+var _pending_fit_width := 0.0
 var _pinch_start_midpoint := Vector2.ZERO
 var _pan_start_position := Vector2.ZERO
 var _grid_home_position := Vector2.ZERO
@@ -699,8 +703,10 @@ func _build_grid() -> void:
 			button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			# 숫자를 칸 정중앙에. 엔진 기본값에 기대지 않고 가로/세로 모두 명시한다
 			# (기본 테마의 h_separation이 남아 있으면 글자가 살짝 왼쪽으로 쏠린다).
+			# ⚠️ Button에는 vertical_alignment가 없다(Label에만 있다). 한 번 넣었다가
+			# 실행 중 오류로 격자 생성 루프가 통째로 멈춰 **칸이 하나도 안 그려졌다.**
+			# 세로 중앙은 Button이 알아서 하므로 가로만 명시하면 된다.
 			button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-			button.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			button.add_theme_constant_override("h_separation", 0)
 			button.focus_mode = Control.FOCUS_NONE
 			button.pressed.connect(_on_cell_touched.bind(x, y))
@@ -711,6 +717,9 @@ func _build_grid() -> void:
 	_zoom = 1.0
 	grid_container.scale = Vector2.ONE
 	grid_container.position = Vector2.ZERO
+	# 실제 맞춤 줌은 한 프레임 뒤에 건다. 지금은 grid_container의 크기가 아직
+	# 0이라 _apply_zoom()이 pivot을 잡을 수 없다.
+	_pending_fit_width = float(cell_size * puzzle.size)
 	_touch_points.clear()
 	_pinch_start_distance = 0.0
 	# CenterContainer가 새 grid_container 크기를 반영해 가운데로 배치하는 건
@@ -720,7 +729,20 @@ func _build_grid() -> void:
 	_refresh_all_cells()
 
 func _capture_grid_home() -> void:
+	if _pending_fit_width > 0.0:
+		_apply_zoom(_fit_zoom_for(_pending_fit_width))
+		_pending_fit_width = 0.0
 	_grid_home_position = grid_container.position
+
+# 격자가 화면보다 넓으면(20x20) 처음부터 화면에 맞게 줄여서 보여준다.
+# 칸을 더 작게 만드는 대신 줌으로 맞추는 이유: 칸 크기를 22로 유지해야 여백과
+# 글자 규격이 다른 격자와 같아지고, 확대했을 때 실제로 누를 만한 크기가 된다.
+# 1.0을 넘겨 확대하지는 않는다 — 작은 격자를 억지로 키우면 칸만 커 보인다.
+func _fit_zoom_for(grid_pixel_width: float) -> float:
+	var usable := get_viewport_rect().size.x - 32.0
+	if grid_pixel_width <= usable:
+		return 1.0
+	return clampf(usable / grid_pixel_width, MIN_ZOOM, 1.0)
 
 func _refresh_all_cells() -> void:
 	var puzzle := GameManager.current_puzzle
