@@ -142,6 +142,11 @@ func _build_stat_row(label_text: String, value_text: String) -> HBoxContainer:
 	row.add_theme_constant_override("separation", 20)
 	var label := UIKit.styled_label(label_text, _colors.text_secondary, 13)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 라벨이 늘어나는 쪽이므로 여기서 줄여야 오른쪽 값이 카드 밖으로 안 밀린다.
+	# clip_text가 없으면 Label의 최소 폭이 글자 폭이라, 폭 넓은 폰트에서는
+	# 라벨+값 합이 카드보다 길어지고 값이 잘려 보인다.
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.clip_text = true
 	row.add_child(label)
 	row.add_child(UIKit.styled_label(value_text, _colors.text_primary, 15))
 	return row

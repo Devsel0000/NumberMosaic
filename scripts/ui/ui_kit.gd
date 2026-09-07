@@ -800,6 +800,10 @@ static func _build_tab_item(colors: Dictionary, label_text: String, active: bool
 	button.focus_mode = Control.FOCUS_NONE
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size = Vector2(0, MIN_TOUCH)
+	# 탭 5개가 한 줄에 들어가야 한다. clip_text가 없으면 Button의 최소 폭이
+	# 글자 폭을 따라가서, 사용자가 폭 넓은 폰트(세리프/필기체)를 고르면 탭바가
+	# 화면보다 길어지고 "설정"이 화면 밖으로 밀린다. **빼지 말 것.**
+	button.clip_text = true
 	var color: Color = colors.accent if active else colors.text_secondary
 	for color_key in ["font_color", "font_hover_color", "font_pressed_color"]:
 		button.add_theme_color_override(color_key, color)

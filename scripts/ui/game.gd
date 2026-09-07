@@ -24,6 +24,14 @@ const SHOP_SCENE := "res://scenes/Shop.tscn"
 # 실측: 20x20은 (384-32)/20 = 17.6 -> 17, 격자 340 <= 384로 들어온다.
 const CELL_MIN_SIZE := 17
 const CELL_MAX_SIZE := 46
+# 칸 안쪽 여백(논리px = dp). 클루 숫자가 칸 모서리에 닿지 않게 하는 고정 여백이다.
+# 칸 크기는 격자 크기와 화면에 따라 변하지만 이 여백은 변하지 않는다 — 20x20처럼
+# 칸이 가장 작을 때도 글자와 테두리 사이가 눈에 보이게 하려는 것.
+const CELL_TEXT_PADDING := 2
+# 글자 크기 상한/하한. 상한이 없으면 5x5에서 숫자가 칸을 가득 채워 우스꽝스럽고,
+# 하한이 없으면 20x20에서 읽을 수 없게 된다(격자는 핀치 줌으로 확대할 수 있다).
+const CELL_FONT_MIN := 10
+const CELL_FONT_MAX := 24
 # 격자에 세로로 내줄 뷰포트 비율. TopBar/힌트 트레이/툴바가 실제로 차지하는
 # 고정 픽셀 높이는 예전 기준 해상도(540x960)에서 약 203px이고, 이 값은
 # 화면 폭과 무관하다 — 즉 "그릴 수 있는 실제 최대 세로 공간"은 항상
@@ -627,6 +635,10 @@ func _build_tool_button(label_text: String, toggle: bool, active: bool = false) 
 	button.focus_mode = Control.FOCUS_NONE
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size = Vector2(0, 54)
+	# 툴바는 버튼 4개가 한 줄에 들어가야 한다. clip_text가 없으면 최소 폭이
+	# 글자 폭을 따라가서, 폭 넓은 폰트에서 줄이 화면보다 길어지고 오른쪽 버튼이
+	# 화면 밖으로 나간다. EXPAND_FILL은 남는 공간을 나눌 뿐 넘치는 걸 막지 못한다.
+	button.clip_text = true
 	_style_tool_button(button, active)
 	return button
 
@@ -644,6 +656,15 @@ func _compute_cell_size(grid_size: int) -> int:
 	var available := minf(usable_width, usable_height)
 	return clampi(int(available / grid_size), CELL_MIN_SIZE, CELL_MAX_SIZE)
 
+# 칸 크기에서 클루 숫자의 글자 크기를 유도한다. 예전엔 이 계산이 아예 없어서
+# 칸이 17px이든 46px이든 엔진 기본값(16)으로 그려졌고, 20x20에서는 글자가 칸을
+# 가득 채워 테두리에 붙었다.
+# 1.2로 나누는 건 글자 한 줄이 차지하는 높이가 대략 font_size의 1.2배(ascent +
+# descent)이기 때문이다 — font_size를 그대로 쓰면 위아래가 여백을 먹는다.
+func _compute_cell_font_size(cell_size: int) -> int:
+	var inner := cell_size - CELL_TEXT_PADDING * 2
+	return clampi(int(inner / 1.2), CELL_FONT_MIN, CELL_FONT_MAX)
+
 func _build_grid() -> void:
 	var puzzle := GameManager.current_puzzle
 	UIKit.clear_children(grid_container)
@@ -651,12 +672,19 @@ func _build_grid() -> void:
 
 	grid_container.columns = puzzle.size
 	var cell_size := _compute_cell_size(puzzle.size)
+	var cell_font_size := _compute_cell_font_size(cell_size)
 
 	for y in puzzle.size:
 		var row: Array = []
 		for x in puzzle.size:
 			var button := Button.new()
 			button.custom_minimum_size = Vector2(cell_size, cell_size)
+			# clip_text가 없으면 Button의 최소 크기가 **글자 폭을 따라간다.**
+			# 사용자가 폭이 넓은 폰트를 고르면 칸이 custom_minimum_size보다 커지고,
+			# 격자 전체가 화면 밖으로 밀려 잘린다. 칸은 정사각형이 기준이므로
+			# 글자가 넘치면 글자를 자르는 게 맞다. **빼지 말 것.**
+			button.clip_text = true
+			button.add_theme_font_size_override("font_size", cell_font_size)
 			button.focus_mode = Control.FOCUS_NONE
 			button.pressed.connect(_on_cell_touched.bind(x, y))
 			grid_container.add_child(button)
