@@ -74,13 +74,39 @@ var avatar_color_id: String = "sand"
 # CustomizePresets.AVATAR_ICONS의 id. "none"(기본)이면 아바타에 닉네임 첫
 # 글자를 보여주고, 그 외를 픽으로 사서 고르면 그 글자 대신 이모지가 표시된다.
 var avatar_icon_id: String = "none"
-var uid: String = ""
+
+# ---------- 신원: 기기 uid vs 계정 id ----------
+#
+# docs/account-plan.md 4·5절. 예전엔 uid 하나뿐이었고 그게 기기 로컬 값이라,
+# 재설치하면 서버 데이터(픽·구매 기록)는 남은 채 접근할 열쇠만 사라졌다.
+#
+# 이제 둘로 나눈다:
+#   device_uid — 이 기기에서 만든 128비트 난수. 로그인 안 한 사용자의 신원이고,
+#                로그인해도 **지우지 않는다**(로그아웃하면 이 값으로 돌아온다).
+#   account_id — Google Play Games 계정에 연결됐을 때 서버가 검증해서 돌려준 값
+#                ("g:" + player ID). 연결 전에는 빈 문자열.
+#
+# ⚠️ account_id는 **서버가 돌려준 값만** 넣는다. 클라이언트가 PGS에서 직접 읽은
+# player ID를 여기 넣으면 안 된다 — 서버는 그런 값을 믿지 않고, 믿게 만들면
+# 남의 계정 픽을 쓸 수 있는 구멍이 된다(backend 4-1절).
+var device_uid: String = ""
+var account_id: String = ""
+
+# 서버에 실제로 보내는 식별자. 연결됐으면 계정 것, 아니면 기기 것.
+#
+# 이걸 계산 속성으로 둔 덕분에 서버를 부르는 20여 군데(ShopClient/
+# LeaderboardClient/AdManager/customize.gd)를 **한 줄도 고치지 않았다** —
+# 설계 5절의 "서버 코드는 바뀔 게 없다"를 클라이언트 쪽에도 그대로 적용한 것이다.
+# 읽기 전용이다(setter 없음). 값을 바꾸려면 device_uid/account_id를 건드려야 한다.
+var uid: String:
+	get:
+		return account_id if account_id != "" else device_uid
 
 func _ready() -> void:
 	set_process(false)
 	load_settings()
-	if uid == "":
-		uid = _generate_uid()
+	if device_uid == "":
+		device_uid = _generate_uid()
 		save_settings()
 	apply_font()
 
@@ -220,7 +246,12 @@ func save_settings() -> void:
 	config.set_value("profile", "nickname", nickname)
 	config.set_value("profile", "avatar_color_id", avatar_color_id)
 	config.set_value("profile", "avatar_icon_id", avatar_icon_id)
-	config.set_value("profile", "uid", uid)
+	config.set_value("profile", "device_uid", device_uid)
+	config.set_value("profile", "account_id", account_id)
+	# 옛 키를 계속 같이 쓴다. 지우면 이 버전을 한 번 켠 뒤 예전 빌드로 되돌렸을 때
+	# uid를 못 찾아 새로 발급하고, 그 사용자의 서버 데이터가 통째로 끊긴다.
+	# 한 줄이면 그 사고를 막는다 — 지우지 말 것.
+	config.set_value("profile", "uid", device_uid)
 	config.save(SETTINGS_PATH)
 
 func load_settings() -> void:
@@ -251,4 +282,10 @@ func load_settings() -> void:
 	nickname = config.get_value("profile", "nickname", nickname)
 	avatar_color_id = config.get_value("profile", "avatar_color_id", avatar_color_id)
 	avatar_icon_id = config.get_value("profile", "avatar_icon_id", avatar_icon_id)
-	uid = config.get_value("profile", "uid", uid)
+	# 옛 세이브 마이그레이션: 계정 분리 전에는 profile/uid 하나뿐이었다. 그 값이
+	# 곧 이 기기의 신원이므로 device_uid로 그대로 넘겨받는다 — 새로 발급하면
+	# 서버의 픽 잔액과 구매 기록에 다시는 닿지 못한다.
+	device_uid = config.get_value("profile", "device_uid", "")
+	if device_uid == "":
+		device_uid = config.get_value("profile", "uid", "")
+	account_id = config.get_value("profile", "account_id", account_id)

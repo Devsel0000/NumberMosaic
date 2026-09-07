@@ -20,6 +20,70 @@
 
 ## 미출시 (작업 중)
 
+**2026-09-08 · 계정 시스템 B단계 (1~3): 신원 분리 + 자동 로그인 + 설정 화면**
+
+[docs/account-plan.md](./docs/account-plan.md) 8절 B의 6·7·8번. 충돌 선택 화면(9번)은
+아직이다 — 무엇을 어떻게 보여줄지 정해야 해서 따로 뺐다.
+
+⚠️ **런타임 미검증.** 이 환경에 Godot이 없어서 파서/실행으로 확인할 수 없었다
+(CLAUDE.md). 정적으로 확인한 것은 참조 해석, 들여쓰기(탭), match 분기 전부 return,
+플러그인 API 시그니처(`addons/GodotPlayGameServices/scripts/sign_in/sign_in_client.gd`
+원문 대조)까지다. **실기에서 반드시 확인할 것.**
+
+- **[scripts/autoload/SettingsManager.gd](./scripts/autoload/SettingsManager.gd)** —
+  `uid` 하나를 `device_uid` / `account_id` 둘로 나눴다.
+  - `uid`는 **계산 속성**으로 남겼다(`account_id`가 있으면 그것, 없으면 `device_uid`).
+    덕분에 서버를 부르는 20여 군데(ShopClient/LeaderboardClient/AdManager/
+    customize.gd)를 **한 줄도 고치지 않았다** — 설계 5절의 "서버 코드는 바뀔 게
+    없다"를 클라이언트에도 그대로 적용한 것이다. setter가 없어 읽기 전용이다.
+  - ⚠️ **옛 세이브 마이그레이션이 이 변경에서 제일 위험한 부분이다.** 계정 분리 전
+    `profile/uid`가 곧 그 기기의 신원이고, 서버의 픽 잔액·구매 기록이 전부 거기
+    묶여 있다. 새로 발급하면 **기존 사용자의 재화에 다시는 닿지 못한다.** 그래서
+    `device_uid`가 비면 옛 `profile/uid`를 그대로 넘겨받는다.
+  - 저장할 때 옛 키 `profile/uid`도 계속 같이 쓴다. 지우면 이 버전을 한 번 켠 뒤
+    예전 빌드로 되돌렸을 때 uid를 못 찾아 새로 발급한다 — **지우지 말 것.**
+
+- **[scripts/autoload/AccountManager.gd](./scripts/autoload/AccountManager.gd) 신설** —
+  자동 로그인 → auth code → 양쪽 워커에 `POST /link-account`.
+  - ⚠️ **클라이언트는 player ID를 서버에 보내지 않는다.** PGS가 준 auth code만
+    보낸다(설계 4-1절). 지름길로 player ID를 읽어 보내게 고치면 남의 ID를 적어
+    보내 그 계정의 픽을 쓸 수 있는 구멍이 열린다. **되살리지 말 것.**
+  - **auth code는 1회용이라 워커마다 새로 받는다.** shop → leaderboard 순으로
+    코드를 새로 요청해가며 순차 호출한다.
+  - ⚠️ **양쪽이 모두 `linked`일 때만 `account_id`로 갈아탄다.** 한쪽만 연결된
+    상태에서 갈아타면, 아직 연결 안 된 워커에는 계정 id로 물어보게 돼서 **사용자가
+    동의한 적 없는 남의 계정 잔액·기록이 화면에 뜬다.**
+  - 충돌 요약은 워커마다 자기 것만 온다(shop: `pix`/`owned_items`, leaderboard:
+    `clears`/`best_seconds`). 교차 DB 조회가 안 되는 게 4-2절의 전제라, 합치는 건
+    이쪽 몫이다.
+  - `WEB_CLIENT_ID`가 비어 있으면 로그인을 **아예 시도하지 않는다**(`UNAVAILABLE`).
+    BASE_URL이 비면 조용히 요청을 안 보내는 두 클라이언트와 같은 태도다.
+  - 충돌 해소 중 실패하면 `SIGNED_OUT`이 아니라 **`CONFLICT`로 되돌린다.** `state`로
+    판단하면 안 된다 — `_begin_link`가 이미 `WORKING`으로 바꿔놔서, 그러면 사용자가
+    고르던 화면과 양쪽 요약이 통째로 사라진다.
+
+- **[scripts/autoload/ShopClient.gd](./scripts/autoload/ShopClient.gd) /
+  [scripts/autoload/LeaderboardClient.gd](./scripts/autoload/LeaderboardClient.gd)** —
+  `invalidate_identity_caches()` 추가. 신원이 바뀌면 uid에 묶인 캐시를 전부 버린다.
+  - ⚠️ **값만 지우고 타임스탬프를 안 지우면 더 나쁘다** — 캐시 창(10분)이 아직 살아
+    있어서 다시 묻지 않고, 화면이 10분 동안 `—`로 남는다. 반드시 같이 지운다.
+  - 보상/제출 토큰도 버린다. 서버가 **uid를 payload에 박아** 서명한 값이라, 기기
+    uid로 받은 토큰은 계정 id로 쓰면 검증에 실패한다.
+
+- **[project.godot](./project.godot)** — `AccountManager` autoload 등록.
+  ⚠️ **`GodotPlayGameServices` 뒤에 둬야 한다** — `_ready()`에서 그 autoload와
+  SettingsManager/ShopClient/LeaderboardClient를 바로 쓴다.
+
+- **[scripts/ui/settings.gd](./scripts/ui/settings.gd)** — "구글 계정 연결" 줄 추가.
+  상태별로 문구가 다르고, 미설정이면 **"준비 중"으로 정직하게** 끝낸다(버튼 없음).
+  로그인은 선택이지 관문이 아니라 재촉하거나 겁주지 않는다. 상태는 툴팁이 아니라
+  화면에 글자로 그린다(안드로이드에서 `tooltip_text`는 아예 안 뜬다).
+
+**아직 안 된 것:** `AccountManager.WEB_CLIENT_ID`가 비어 있다. Play Console의
+**게임 서버(웹 애플리케이션)** 클라이언트 ID를 넣어야 로그인이 시작된다. 비밀이
+아니라 앱에 박히는 값이다(시크릿은 서버 `wrangler secret`에만 있다).
+
+
 **2026-09-08 · PGS 플러그인 설치 — B단계 전제조건 전부 완료**
 
 - **`addons/GodotPlayGameServices/`** — [godot-play-game-services](https://github.com/godot-sdk-integrations/godot-play-game-services)

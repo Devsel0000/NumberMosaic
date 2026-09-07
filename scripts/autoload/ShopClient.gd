@@ -34,6 +34,26 @@ const TIMEOUT_SECONDS := 8.0
 # 데일리 토큰과 같은 설계(backend/shop/src/index.js의 verifyRewardToken 참고).
 var _reward_tokens: Dictionary = {}
 
+# 신원(uid)이 바뀌었을 때 uid에 묶인 캐시를 전부 버린다. AccountManager가
+# 계정 연결에 성공한 직후 부른다.
+#
+# ⚠️ 값만 지우고 타임스탬프를 안 지우면 더 나쁘다 — 캐시 창(10분)이 아직
+# 살아 있어서 다시 묻지 않고, 화면이 10분 동안 "—"로 남는다. 반드시 같이 지운다.
+#
+# _reward_tokens도 버려야 한다. 보상 토큰은 서버가 **uid를 payload에 박아**
+# 서명한 값이라(backend/shop/src/index.js의 verifyRewardToken), 기기 uid로 받은
+# 토큰은 계정 id로 청구할 때 검증에 실패한다.
+func invalidate_identity_caches() -> void:
+	balance = -1
+	_balance_fetched_at_ms = 0
+	owned_items = []
+	_owned_items_fetched_at_ms = 0
+	_owned_items_known = false
+	entitlements = {}
+	_entitlements_fetched_at_ms = 0
+	_entitlements_known = false
+	_reward_tokens = {}
+
 func is_configured() -> bool:
 	return BASE_URL != ""
 

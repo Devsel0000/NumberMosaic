@@ -30,6 +30,7 @@ IAPManager="*res://scripts/autoload/IAPManager.gd"
 ShopClient="*res://scripts/autoload/ShopClient.gd"
 AdManager="*res://scripts/autoload/AdManager.gd"
 GodotPlayGameServices="*uid://ditroi3pt3nvc"
+AccountManager="*res://scripts/autoload/AccountManager.gd"
 
 [display]
 

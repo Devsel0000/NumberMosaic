@@ -252,6 +252,17 @@ func fetch_scores(date_str: String = "", force: bool = false) -> void:
 
 # 내 점수를 올렸으면 그 날짜의 순위는 확실히 바뀌었다. 해당 날짜 캐시만 버려서
 # 다음 조회가 반드시 서버에 묻게 한다(다른 날짜 캐시는 그대로 둔다).
+# 신원(uid)이 바뀌었을 때 uid에 묶인 캐시를 전부 버린다(ShopClient의 같은 이름
+# 함수와 짝). AccountManager가 계정 연결 직후 부른다.
+#
+# 제출 토큰은 서버가 uid를 박아 서명한 1회용 값이라, 기기 uid로 받은 토큰으로는
+# 계정 id로 제출할 수 없다. 순위 목록 캐시도 "내 기록" 표시가 uid 기준이라 버린다.
+func invalidate_identity_caches() -> void:
+	_token = ""
+	_token_date = ""
+	_scores_cache = {}
+	_scores_cached_at_ms = {}
+
 func _invalidate_scores_cache(date_str: String) -> void:
 	_scores_cache.erase(date_str)
 	_scores_cached_at_ms.erase(date_str)

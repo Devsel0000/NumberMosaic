@@ -17,6 +17,10 @@ signal _confirm_resolved(result: bool)
 var _colors: Dictionary
 
 func _ready() -> void:
+	# 로그인/연결 상태가 바뀌면 계정 줄을 다시 그린다. 이 화면은 원래 통째로
+	# 다시 그리는 구조라(_refresh) 따로 부분 갱신을 만들지 않았다.
+	if not AccountManager.state_changed.is_connected(_refresh):
+		AccountManager.state_changed.connect(_refresh)
 	_refresh()
 
 func _refresh() -> void:
@@ -70,6 +74,7 @@ func _build_ui() -> void:
 	))
 	content.add_child(_build_audio_section())
 	# 튜토리얼은 첫 실행 때 한 번만 뜨고 끝이라, 다시 보고 싶어도 방법이 없었다.
+	content.add_child(_build_account_row())
 	content.add_child(_build_action_row("게임 방법 다시 보기", "단서 읽는 법과 도구 사용법을 다시 봅니다.", "보기", _on_tutorial_pressed))
 
 	# 뒤로가기 버튼 대신, 다른 화면과 같은 하단 탭바를 둔다(항상 떠 있는 내비게이션).
@@ -209,6 +214,64 @@ func _style_toggle_button(button: Button, value: bool) -> void:
 
 # _build_toggle_row와 같은 카드 모양인데, 오른쪽이 켜짐/꺼짐 토글이 아니라
 # 한 번 누르는 동작 버튼인 버전.
+# 구글 계정 연결 상태 + 수동 로그인 버튼(docs/account-plan.md 5절).
+#
+# **로그인은 선택이지 관문이 아니다.** 로그인하지 않아도 게임은 지금과 똑같이
+# 동작하므로, 여기서 재촉하거나 겁주지 않는다. 설명은 "왜 하면 좋은지"만 적는다.
+#
+# ⚠️ 상태를 툴팁에 두지 않는다 — 안드로이드 터치 환경에서 tooltip_text는 아예
+# 뜨지 않는다(CLAUDE.md). 사용자가 알아야 하는 건 전부 화면에 글자로 그린다.
+func _build_account_row() -> PanelContainer:
+	match AccountManager.state:
+		AccountManager.State.UNAVAILABLE:
+			# 안 되는 걸 되는 척하지 않는다 — 버튼을 눌러도 아무 일이 없느니
+			# 준비 중이라고 밝히고 누를 수 없게 둔다(결제·광고 줄과 같은 태도).
+			return _build_static_row(
+				"구글 계정 연결",
+				"준비 중입니다. 지금은 이 기기에만 기록이 저장됩니다."
+			)
+		AccountManager.State.WORKING:
+			return _build_static_row("구글 계정 연결", "연결하는 중…")
+		AccountManager.State.LINKED:
+			return _build_static_row(
+				"구글 계정 연결",
+				"연결됨. 이 계정으로 로그인하면 다른 기기에서도 픽과 기록을 이어서 씁니다."
+			)
+		AccountManager.State.CONFLICT:
+			return _build_static_row(
+				"구글 계정 연결",
+				"이 계정에 이미 다른 기록이 있습니다. 어느 쪽으로 이어갈지 선택이 필요합니다."
+			)
+		_:
+			var desc := "연결하면 폰을 바꾸거나 다시 설치해도 픽과 기록을 그대로 씁니다."
+			if AccountManager.last_error != "":
+				# 서버가 준 코드를 그대로 보여주지 않는다. 사용자가 할 수 있는 건
+				# 다시 시도하는 것뿐이라 그것만 말한다.
+				desc = "연결하지 못했습니다. 잠시 후 다시 시도해 주세요."
+			return _build_action_row("구글 계정 연결", desc, "연결", _on_account_link_pressed)
+
+# 버튼 없이 제목+설명만 있는 줄. _build_action_row와 모양을 맞춘다.
+func _build_static_row(title: String, desc: String) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 16))
+
+	var inner_margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		inner_margin.add_theme_constant_override(side, 16)
+	panel.add_child(inner_margin)
+
+	var text_vbox := VBoxContainer.new()
+	text_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_vbox.add_theme_constant_override("separation", 4)
+	inner_margin.add_child(text_vbox)
+	text_vbox.add_child(UIKit.styled_label(title, _colors.text_primary, 13))
+	var desc_label := UIKit.styled_label(desc, _colors.text_secondary, 11)
+	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc_label.custom_minimum_size = Vector2(200, 0)
+	text_vbox.add_child(desc_label)
+
+	return panel
+
 func _build_action_row(title: String, desc: String, button_text: String, callback: Callable) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 16))
@@ -316,11 +379,16 @@ func _confirm_twice(message_1: String, message_2: String) -> bool:
 
 # 이 화면을 벗어나기 전에 밀린 슬라이더 저장을 확실히 디스크에 쓴다.
 func _exit_tree() -> void:
+	if AccountManager.state_changed.is_connected(_refresh):
+		AccountManager.state_changed.disconnect(_refresh)
 	SettingsManager.flush_pending_save()
 
 # 튜토리얼을 다시 본다. tutorial_completed는 그대로 둔다 — 다시 보기로 들어온
 # 거라 끝까지 넘기면 어차피 다시 true로 저장되고, 중간에 나가도 다음 실행 때
 # 튜토리얼이 또 뜨면 안 되기 때문.
+func _on_account_link_pressed() -> void:
+	AccountManager.sign_in()
+
 func _on_tutorial_pressed() -> void:
 	get_tree().change_scene_to_file(TUTORIAL_SCENE)
 
