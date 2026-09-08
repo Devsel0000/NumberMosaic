@@ -351,8 +351,27 @@ func _on_purchase_pressed(sku: String) -> void:
 func _on_purchase_succeeded(sku: String, purchase_token: String) -> void:
 	ShopClient.verify_purchase(sku, purchase_token)
 
-func _on_purchase_failed(_sku: String, _reason: String) -> void:
-	_show_toast("결제 시스템은 아직 준비 중이에요.")
+# 결제 실패 사유를 사람 말로 바꾼다. 예전엔 어떤 실패든 "준비 중"이라고 했는데,
+# 플러그인을 붙인 뒤로는 그게 거짓말이 된다 — 사용자가 취소한 것, 네트워크가
+# 끊긴 것, 정말로 결제를 못 쓰는 기기인 것이 전부 같은 문구로 나오면 뭘 해야
+# 할지 알 수 없다.
+#
+# user_canceled는 **아무 말도 하지 않는다.** 사용자가 스스로 닫은 것이라 토스트를
+# 띄우면 실패를 통보받은 것처럼 느껴진다.
+func _on_purchase_failed(_sku: String, reason: String) -> void:
+	match reason:
+		"user_canceled":
+			return
+		"already_owned":
+			_show_toast("이미 갖고 있는 상품이에요.")
+		"item_unavailable":
+			_show_toast("지금은 살 수 없는 상품이에요.")
+		"network":
+			_show_toast("연결이 불안정해요. 잠시 후 다시 시도해 주세요.")
+		"billing_unavailable":
+			_show_toast("이 기기에서는 결제를 쓸 수 없어요.")
+		_:
+			_show_toast("결제하지 못했어요. 잠시 후 다시 시도해 주세요.")
 
 func _on_purchase_verified(success: bool, balance: int) -> void:
 	if success:

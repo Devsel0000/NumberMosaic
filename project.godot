@@ -8,6 +8,10 @@
 
 config_version=5
 
+[admob]
+
+general/android/app_id="ca-app-pub-1484344204408921~7833765665"
+
 [application]
 
 config/name="데일리모자이크"
@@ -26,8 +30,8 @@ StatsManager="*res://scripts/autoload/StatsManager.gd"
 MusicManager="*res://scripts/autoload/MusicManager.gd"
 SfxManager="*res://scripts/autoload/SfxManager.gd"
 LeaderboardClient="*res://scripts/autoload/LeaderboardClient.gd"
-IAPManager="*res://scripts/autoload/IAPManager.gd"
 ShopClient="*res://scripts/autoload/ShopClient.gd"
+IAPManager="*res://scripts/autoload/IAPManager.gd"
 AdManager="*res://scripts/autoload/AdManager.gd"
 GodotPlayGameServices="*uid://ditroi3pt3nvc"
 AccountManager="*res://scripts/autoload/AccountManager.gd"
@@ -45,7 +49,7 @@ window/handheld/orientation=1
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/GodotPlayGameServices/plugin.cfg", "res://addons/admob/plugin.cfg")
+enabled=PackedStringArray("res://addons/GodotGooglePlayBilling/plugin.cfg", "res://addons/GodotPlayGameServices/plugin.cfg", "res://addons/admob/plugin.cfg")
 
 [internationalization]
 
@@ -56,7 +60,3 @@ locale/translations=PackedStringArray("res://addons/admob/gdscript/sample/transl
 renderer/rendering_method="mobile"
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(1, 1, 0.941176, 1)
-
-[admob]
-
-general/android/app_id="ca-app-pub-1484344204408921~7833765665"

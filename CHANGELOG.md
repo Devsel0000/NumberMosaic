@@ -20,6 +20,65 @@
 
 ## 미출시 (작업 중)
 
+**2026-09-08 · Play Billing 연동 — IAPManager 스텁을 실제 구현으로**
+
+플러그인은 [godot-sdk-integrations/godot-google-play-billing](https://github.com/godot-sdk-integrations/godot-google-play-billing)
+**v3.3.0**(`addons/GodotGooglePlayBilling/`). PGS와 같은 조직이고 Godot 4.6.1을
+명시적으로 지원하며, 무엇보다 `consume_purchase()`가 있다 — 아래 3일 환불 문제를
+클라이언트에서 닫을 수 있는 이유다.
+
+- **[scripts/autoload/IAPManager.gd](./scripts/autoload/IAPManager.gd)** — 스텁을
+  실제 구현으로 교체.
+  - ⚠️ **재화는 여전히 서버 검증 뒤에만 지급된다.** 이 매니저는 구매 흐름을 띄우고
+    `purchase_token`을 넘기는 것까지만 한다. 위조 영수증으로 무한 재화를 만들 수
+    있어서다. **여기서 픽을 직접 더하도록 고치지 말 것.**
+  - ⚠️ **소비(consume)는 서버 검증이 성공한 뒤에만 한다.** README가 경고한
+    "3일 안에 acknowledge 안 하면 자동 환불" 문제를 여기서 닫았다.
+    `consume_purchase()`가 확인을 겸하므로 하나로 둘 다 해결된다. 순서가 핵심이다:
+    - 검증 **전에** 소비하면 → 서버엔 기록이 없는데 구매만 사라진다(돈 받고 안 준 것).
+    - 검증 **후에도** 소비 안 하면 → 3일 뒤 자동 환불(준 재화만큼 손해).
+    - 검증에 **실패하면 일부러 소비하지 않는다** — 다음 실행의 `query_purchases`가
+      다시 집어와 재검증한다. 서버는 같은 `purchase_token`을 `already_processed`로
+      처리하므로 중복 지급도 없다.
+  - ⚠️ **끊긴 구매 복구.** 결제는 됐는데 검증/소비 전에 앱이 죽으면 그 구매는
+    어디에도 반영되지 않은 채 3일 뒤 환불된다 — 사용자는 "돈은 나갔는데 픽이 없다"를
+    겪는다. 연결될 때마다 `query_purchases(INAPP)`로 미처리 구매를 훑어 다시 검증에
+    태운다. 이때는 상점 화면이 떠 있지 않으므로(`shop.gd`는 화면이 열려 있을 때만
+    연결한다) `purchase_succeeded`를 emit하지 않고 **여기서 직접**
+    `ShopClient.verify_purchase()`를 부른다.
+  - ⚠️ **`PENDING` 구매는 처리하지 않는다.** 편의점 현금결제 등 아직 결제가 끝나지
+    않은 상태다. 여기서 지급에 태우면 돈을 안 낸 구매로 재화가 나간다.
+    `PURCHASED`만 처리한다.
+  - `set_obfuscated_account_id(SettingsManager.uid)`를 구매 직전에 넣는다.
+    구글의 사기 탐지에 쓰이는 값이다.
+
+- **[project.godot](./project.godot)** — ⚠️ **`IAPManager`를 `ShopClient` 뒤로 옮겼다.**
+  `_ready()`에서 `ShopClient.purchase_verified`에 연결하는데, 오토로드는 등록된
+  순서대로 하나씩 올라오므로 앞에 있으면 그 시점에 `ShopClient` 노드가 아직 없어
+  터진다(`AdManager`가 같은 이유로 이미 뒤에 있다). **다시 앞으로 옮기지 말 것.**
+
+- **[scripts/ui/shop.gd](./scripts/ui/shop.gd)** — 결제 실패 문구를 사유별로 나눴다.
+  예전엔 어떤 실패든 "준비 중"이라 사용자가 뭘 해야 할지 알 수 없었다.
+  **`user_canceled`는 아무 말도 하지 않는다** — 사용자가 스스로 닫은 것이라 토스트를
+  띄우면 실패를 통보받은 것처럼 느껴진다.
+
+**아직 안 된 것 (이게 없으면 결제가 안 된다):**
+1. **결제 프로필**(Play Console → 설정) — 심사에 며칠~몇 주 걸린다.
+2. **인앱 상품 5개 등록.** 상품 ID는 `backend/shop/README.md`의 표와 정확히 같아야
+   하고, `ad_removal_30d`도 **소모성**이어야 한다.
+3. **릴리스 키스토어로 서명한 AAB를 내부 테스트 트랙에 업로드.** 상품 메뉴가 열리는
+   조건이고, 결제 흐름도 트랙에 올린 빌드에서만 동작한다(로컬 디버그 APK로는 결제창이
+   뜨지 않는다). 키스토어는 `C:\Users\kts64\keystores\`에 만들었고 비밀번호는
+   `GODOT_ANDROID_KEYSTORE_RELEASE_*` 환경변수로 넣어 `export_presets.cfg`에 남지
+   않게 했다.
+4. Play Console → 설정 → **라이선스 테스트**에 테스트 계정 등록(실제 청구 없이 테스트).
+
+⚠️ **런타임 미검증** — 이 환경에 Godot이 없다(CLAUDE.md). 정적으로 확인한 것은
+`BillingClient`의 메서드·시그널·enum이 실제로 애드온에 존재하는지, 시그널이 넘기는
+Dictionary 키(`response_code`/`purchases`/`purchase_token`/`product_ids`/
+`purchase_state`)가 공식 문서와 맞는지, 오토로드 순서, 들여쓰기까지다.
+
+
 **2026-09-08 · AdMob 연동 — 스텁을 실제 구현으로**
 
 플러그인은 [poingstudios/godot-admob-plugin](https://github.com/poingstudios/godot-admob-plugin)
