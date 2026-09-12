@@ -137,21 +137,29 @@ func submit_score(puzzle_date: String, elapsed_seconds: float, mistake_count: in
 # 토큰이 실제로 준비됐는지 돌려준다. 공개 daily_fetched/daily_fetch_failed
 # 시그널을 그대로 재사용한다 — main.gd 등 다른 화면이 이 시점에 그 시그널을
 # 듣고 있어도(이론상 씬이 이미 바뀌어 연결이 끊겨 있지만) 부작용 없이 안전하다.
+#
+# ⚠️ 결과는 Dictionary에 담는다. GDScript 람다는 바깥 지역변수를 **값으로**
+# 캡처해서, 예전처럼 `var done := false`를 람다 안에서 true로 바꿔도 바깥의
+# done은 그대로다 — 아래 while이 영원히 돌고 제출이 끝나지 않았다(앱을 껐다 켜서
+# 이어 푼 데일리가 순위에 안 올라가는 경로). bool로 되돌리지 말 것.
+#
+# 둘 다 CONNECT_ONE_SHOT으로 걸면 실제로 발화하는 건 하나뿐이라 나머지 하나가
+# 해제되지 않고 쌓였다. 끝난 뒤 둘 다 직접 끊는다.
 func _refetch_token_for(puzzle_date: String) -> bool:
-	var done := false
-	var ok := false
+	var result := {"done": false, "ok": false}
 	var on_ok := func(_info: Dictionary) -> void:
-		done = true
-		ok = true
+		result["done"] = true
+		result["ok"] = true
 	var on_fail := func() -> void:
-		done = true
-		ok = false
-	daily_fetched.connect(on_ok, CONNECT_ONE_SHOT)
-	daily_fetch_failed.connect(on_fail, CONNECT_ONE_SHOT)
+		result["done"] = true
+	daily_fetched.connect(on_ok)
+	daily_fetch_failed.connect(on_fail)
 	fetch_daily(puzzle_date)
-	while not done:
+	while not result["done"]:
 		await get_tree().process_frame
-	return ok and _token_date == puzzle_date
+	daily_fetched.disconnect(on_ok)
+	daily_fetch_failed.disconnect(on_fail)
+	return bool(result["ok"]) and _token_date == puzzle_date
 
 # 신고엔 토큰이 필요 없다 — 순위 조작과 달리 남에게 손해를 끼치는 게 아니라
 # 그냥 "이 닉네임 좀 봐주세요"라는 제보라서, 아무나 눌러도 상관없다.

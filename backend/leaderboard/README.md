@@ -136,12 +136,31 @@ IP 기반이라 CGNAT(여러 사용자가 같은 공인 IP를 공유하는 환�
 npx wrangler d1 execute mosaic-leaderboard --remote \
   --command="SELECT id, target_uid, target_nickname, reason, puzzle_date, difficulty FROM reports WHERE status = 'open' ORDER BY created_at DESC"
 
-# 확인 후 처리 표시(예: 닉네임을 강제로 바꾸고 처리 완료로 표시)
+# 확인 후 조치 — 세 줄을 전부 실행한다.
+# 1) 앞으로의 제출도 막는다(잠금). 이게 없으면 데일리는 날짜마다 새 행이라
+#    다음 날 같은 닉네임이 다시 올라온다.
+npx wrangler d1 execute mosaic-leaderboard --remote \
+  --command="INSERT OR IGNORE INTO nickname_locks (uid, locked_at, note) VALUES ('<target_uid>', CAST(strftime('%s','now') AS INTEGER), '<신고 id>')"
+# 2) 이미 올라가 있는 행을 바꾼다. 문자열은 src/index.js의 LOCKED_NICKNAME과 같게.
 npx wrangler d1 execute mosaic-leaderboard --remote \
   --command="UPDATE scores SET nickname = '(닉네임 변경됨)' WHERE uid = '<target_uid>'"
+# 3) 처리 완료 표시
 npx wrangler d1 execute mosaic-leaderboard --remote \
   --command="UPDATE reports SET status = 'resolved' WHERE id = <id>"
+
+# 잠금 해제(오판이었을 때). 이미 바뀐 기존 행의 닉네임은 되돌아가지 않는다 —
+# 그 사람이 다음에 제출하는 행부터 원래 닉네임이 들어간다.
+npx wrangler d1 execute mosaic-leaderboard --remote \
+  --command="DELETE FROM nickname_locks WHERE uid = '<target_uid>'"
 ```
+
+잠금은 계정 연결을 따라간다: 잠긴 기기 uid가 구글 계정에 연결되면(입양이든 기기
+데이터를 버리든) 그 계정의 제출도 잠긴 것으로 본다(`linked_devices` 조회).
+
+⚠️ `nickname_locks` 표는 2026-09-11에 추가됐다. 이미 배포된 DB에는 **`npm run db:init`을
+한 번 더 실행해야** 생긴다(전부 `IF NOT EXISTS`라 기존 데이터는 그대로다). 표가 없는
+상태로 Worker를 먼저 배포해도 제출은 정상 동작하지만(잠금 조회 실패 = 잠기지 않음),
+잠금이 먹지 않는다.
 
 ## API
 

@@ -19,9 +19,14 @@ const MIN_ELAPSED_SECONDS = 1;
 // 5회 제한으로 되돌아가지만 누적 실수는 계속 쌓이므로, 5로 막으면 이어하기를 한
 // 사람의 정직한 제출이 거부된다. 상한은 "이 이상은 비정상"이라는 위생 검사용.
 const MAX_MISTAKES = 99;
-const MAX_NICKNAME_LEN = 20;
+// 클라이언트(main.gd의 max_length / substr)와 같은 값. API를 직접 치면 20자가 들어가
+// 리더보드 한 줄 레이아웃이 밀렸다 — 클라이언트 쪽을 늘리지 않는 한 올리지 말 것.
+const MAX_NICKNAME_LEN = 12;
 const MAX_UID_LEN = 64;
 const MAX_REASON_LEN = 200;
+// 검수 후 닉네임을 잠근 사람의 제출에 대신 들어가는 이름. README의 수동 조치 쿼리가
+// 기존 행을 바꿀 때 쓰는 문자열과 같아야 한다.
+const LOCKED_NICKNAME = "(닉네임 변경됨)";
 const DATE_SLOP_DAYS = 1; // 기기와 서버(UTC)의 날짜 경계 오차 허용 범위
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -286,6 +291,32 @@ async function handleSubmit(request, env) {
 		return json({ error: "invalid_or_missing_token" }, 401);
 	}
 
+	// 신고 검수로 닉네임이 잠긴 사람이면 보낸 닉네임 대신 LOCKED_NICKNAME을 쓴다.
+	// 예전엔 기존 행의 닉네임만 SQL로 바꿀 수 있어서, 데일리는 날짜마다 새 행이
+	// 생기므로 다음 날 제출하자마자 같은 닉네임이 순위표에 다시 올라왔다.
+	//
+	// 계정에 연결된 기기가 잠겨 있어도 잠긴 것으로 본다(linked_devices). 안 그러면
+	// 잠긴 기기를 새 구글 계정에 연결하는 것만으로 잠금이 풀린다 — 입양이든 기기
+	// 데이터를 버리든(설계 4-3절) 제출 uid가 account_id로 바뀌기 때문이다.
+	//
+	// 조회가 실패하면(schema.sql을 적용하기 전에 이 코드를 배포해 표가 아직 없는 등)
+	// 잠기지 않은 것으로 보고 제출은 받는다 — 닉네임 검수는 부가 기능이라 이것 때문에
+	// 모든 순위 제출이 500으로 떨어지면 안 된다.
+	let lock = null;
+	try {
+		lock = await env.mosaic_leaderboard
+			.prepare(
+				`SELECT 1 FROM nickname_locks
+				 WHERE uid = ?1 OR uid IN (SELECT device_uid FROM linked_devices WHERE account_id = ?1)
+				 LIMIT 1`
+			)
+			.bind(uid)
+			.first();
+	} catch (_e) {
+		lock = null;
+	}
+	const storedNickname = lock ? LOCKED_NICKNAME : nickname;
+
 	const submittedAt = Math.floor(Date.now() / 1000);
 
 	// 정책: 그 날의 데일리는 "처음 성공한 한 번"만 리더보드에 반영된다. 데일리는
@@ -313,7 +344,7 @@ async function handleSubmit(request, env) {
 					 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
 					 ON CONFLICT(uid, puzzle_date, difficulty) DO NOTHING`
 				)
-				.bind(uid, nickname, puzzleDate, difficulty, elapsedSeconds, mistakeCount, submittedAt),
+				.bind(uid, storedNickname, puzzleDate, difficulty, elapsedSeconds, mistakeCount, submittedAt),
 		]);
 	} catch (_e) {
 		// 이 토큰(nonce)으로는 이미 제출했다. 네트워크 재시도로 같은 요청이 두 번

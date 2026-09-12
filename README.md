@@ -30,6 +30,9 @@
 - 검정 칸은 항상 50/50 랜덤 (원본 mosaic.c와 동일, 사용자 조절 불가).
 - `PuzzleSolver`가 추측·백트래킹 없는 순수 제약 전파로 "노출된 클루만으로 보드
   전체를 확정할 수 있는가"를 검증. 실패하면 **완전 재생성**(최대 200회 재시도).
+  200회를 다 실패하면 `null`을 돌려준다 — 일반 판은 `GameManager`가 새 시드로 최대
+  5번 더 만들고, 데일리는 시드를 바꿀 수 없으므로 게임 화면에 "퍼즐을 만들지
+  못했어요" + 홈으로 버튼을 띄운다(단서가 전부 보이는 미검증 판을 내보내지 않음).
   → **운에 기대지 않고 논리로만 풀리는 것이 보장됨.**
 - "자명한 클루"(0 또는 이웃 전부 검정, 즉 시작점) 최소 2개 이상을 사전 필터로 요구.
 - `_hide_clues()`: 유일해가 확인된 보드에서, 클루를 무작위 순서로 하나씩 숨겨보고
@@ -77,8 +80,8 @@
   사라짐(진행 중인 판 자체는 자동저장되어 남음).
 - **핀치 줌 + 이동**: 두 손가락으로 격자를 확대/축소(0.6~2.2배)하고, 핀치하면서
   손가락 중점을 옮기면 화면도 같이 이동(팬)한다. 데스크톱에서도 Ctrl+휠/트랙패드
-  확대 제스처로 테스트 가능. 정밀한 경계 clamp는 아직 없음 — 손을 떼고 다시
-  모으면(배율 ≈1배) 자동으로 원위치.
+  확대 제스처로 테스트 가능. 정밀한 경계 clamp는 아직 없음 — 최소 배율(0.6)까지
+  오므렸다 손을 떼면 1배율·원위치로 돌아온다. 튜토리얼 5번째 장이 이 제스처를 안내한다.
 
 ### 4. 클루 자체 검사 — 모순/완료 표시 (`game.gd`의 `_clue_status`)
 
@@ -104,9 +107,10 @@
 - **게임오버 화면 "광고 보고 이어하기"**(`game_over.gd`): 새 퍼즐이 아니라 방금
   실패한 판(`GameManager.current_puzzle`) 그대로, 실수 횟수만 5/5 → **3/5**로
   되돌려서 이어간다(pricing.xlsx 기준 — 완전히 0으로 리셋하진 않음, 2번의
-  기회만 추가). `AdManager`가 아직 스텁이라 지금은 항상 실패하고 "준비 중"
-  토스트만 뜸 — 헤드리스로 성공 경로(같은 퍼즐 인스턴스 유지 + mistake_count=3)와
-  실패 경로(버튼 재활성화 + 토스트) 둘 다 검증함.
+  기회만 추가). 광고가 아직 안 불러와졌거나 실패하면 사유별 문구로 알린다
+  (`_ad_failure_message`). 성공 경로(같은 퍼즐 인스턴스 유지 + mistake_count=3)와
+  실패 경로(버튼 재활성화 + 토스트)는 AdMob 연동 전 스텁으로 헤드리스 검증했고,
+  실제 광고로는 아직 미검증.
 
 ### 6. 저장 / 이어하기 (`scripts/autoload/SaveManager.gd`)
 
@@ -129,6 +133,13 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
 뒤로가기 버튼 대신 **하단 탭바(꾸미기 · 상점 · 홈 · 리더보드 · 설정)** 로 항상 이동 가능.
 다섯 개라 "홈"이 정중앙에 온다. 게임 화면만 탭바가 없다(플레이에 집중).
 안드로이드 하드웨어 뒤로가기도 화면마다 처리한다(메인은 2초 안에 두 번 눌러야 종료).
+
+설정 화면 맨 아래에 법적 고지 두 줄이 있다. **개인정보처리방침**은
+`settings.gd`의 `PRIVACY_POLICY_URL`이 비어 있는 동안 "준비 중"으로만 표시되고
+(초안: [docs/privacy-policy.md](./docs/privacy-policy.md)), **오픈소스 라이선스**는
+별도 화면(`licenses.gd`)에서 `assets/legal/open_source_licenses.txt`(퍼즐 규칙 출처·
+플러그인 3종·글꼴·음원)와 Godot 엔진 및 엔진 내장 구성요소의 라이선스(`Engine` API로
+읽음)를 섹션별로 펼쳐 보여준다.
 
 ### 9. 꾸미기 & 상점 (`scripts/ui/customize.gd`, `shop.gd`, `customize_presets.gd`)
 
@@ -173,7 +184,8 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
   예전엔 제출마다 무조건 덮어썼는데(닉네임 스푸핑 취약점), 지금은 점수가
   실제로 개선될 때만 같이 갱신되도록 고침.
 - **신고 기능**: 리더보드 각 순위 항목에 "신고" 버튼(`POST /report`) — 자동
-  조치 없이 사람이 D1을 직접 조회해서 처리(README에 조회 쿼리 정리해둠).
+  조치 없이 사람이 D1을 직접 조회해서 처리(README에 조회 쿼리 정리해둠). 조치한 uid는
+  `nickname_locks`에 넣으면 이후 제출 닉네임이 서버에서 "(닉네임 변경됨)"으로 바뀐다.
 - 데일리 퍼즐 완료 시(`game.gd`의 `_on_puzzle_completed`, `GameManager.is_daily_puzzle`
   일 때만) 자동 제출. 데일리 퍼즐 난이도가 이제 요일로 고정돼서(위 1번) 난이도를
   따로 고를 필요가 없어졌고, 대신 리더보드 화면(`leaderboard.gd`)에 **최근 7일
@@ -197,8 +209,9 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
 - **유료 픽 구매**: `POST /verify-purchase`가 Google Play Developer API로
   `purchase_token`을 검증한 뒤에만 지급(sku당 첫 구매는 2배 — pricing.xlsx
   "첫 구매 시 두배"). 광고 제거(30일 시한부) 구매도 처리. 클라이언트
-  (`IAPManager.gd`)가 아직 스텁이라(Play Billing 플러그인 미설치) 실제 결제는
-  안 됨 — Play Console 상품 등록 + 플러그인 설치 + 서비스 계정 연결까지
+  (`IAPManager.gd`)는 Play Billing 플러그인 v3.3.0으로 구현됐지만(서버 검증 뒤에만
+  consume, 끊긴 구매 복구 포함) 실제 결제는
+  아직 안 됨 — 결제 프로필 + Play Console 상품 등록 + 테스트 트랙 업로드까지
   사람이 직접 해야 함(`backend/shop/README.md`).
 - **광고 시청 보상**: 클라이언트가 "봤다"고 우기는 걸 안 믿고, AdMob이 서버로
   직접 호출하는 SSV(서버 사이드 검증) 콜백(`GET /admob-ssv`)에서만 50픽
@@ -206,10 +219,11 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
   처음엔 검증 키 응답 형식을 잘못 가정해서(JWK로 오해 — 실제는 SPKI) 401이
   났고, 그다음엔 서명은 통과했지만 테스트 요청엔 `custom_data`가 없어서(실제
   광고 요청에만 실림) 400이 났던 것도 고쳐서 지금은 정상 응답함.
-  클라이언트(`AdManager.gd`)는 여전히 스텁(플러그인 미설치라 실제 광고는 못 띄움).
+  클라이언트(`AdManager.gd`)는 AdMob 플러그인 v5.0.0으로 구현됨(실기 미검증 —
+  `TEST_DEVICE_IDS`를 채우기 전엔 실제 광고를 누르지 말 것).
 - **전면광고 페이싱(adcount)**: **난이도별 플레이만** 로컬 카운터(`AdManager.gd`,
   `user://ad_pacing.cfg`)를 쌓고(쉬움 +6/보통 +10/어려움 +15), 30 이상이면 전면광고
-  1회(스텁) 후 30을 뺀다. 순수 광고 빈도 조절용이라 서버 검증 없이 로컬에만 둠 —
+  1회 후 30을 뺀다. 순수 광고 빈도 조절용이라 서버 검증 없이 로컬에만 둠 —
   조작해봤자 재화가 걸린 문제가 아님.
   pricing.xlsx는 "상점 광고시청 클릭"과 "게임오버 후 광고 보고 이어하기"에도 +30을
   적립하라고 적어놨지만 **의도적으로 따르지 않는다** — 적립량(30)이 임계값(30)과
@@ -246,9 +260,10 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
 ### 아직 없는 것 (의도적으로 보류 — 순서대로 다음 우선순위)
 
 1. **상점 유료 결제 실연동** — 무료 일일 보상·AdMob SSV 콜백 검증은 실제로
-   끝났지만(9-2번), 유료 픽 구매·실제 광고 표시는 Play Console 상품 등록과
-   Play Billing/AdMob Android Export 플러그인 설치가 남음. Play Console 앱
-   등록은 신청 완료(승인 대기) — 나머지는 사람이 직접 해야 하는 계정/콘솔 작업.
+   끝났고(9-2번), Play Billing·AdMob 플러그인도 붙었다(`IAPManager`/`AdManager`가
+   더 이상 스텁이 아님). 남은 건 결제 프로필 심사, Play Console 상품 5개 등록,
+   릴리스 서명 AAB의 내부 테스트 트랙 업로드 — 전부 사람이 직접 해야 하는
+   계정/콘솔 작업이고, 그 전까지 실기에서 결제창은 뜨지 않는다.
 
 ### 검토했다가 폐기/보류한 아이디어 (다시 제안하지 않아도 됨)
 
@@ -269,7 +284,7 @@ scripts/autoload/  전역 싱글톤: GameManager, SettingsManager, SaveManager, 
                    SfxManager, LeaderboardClient, ShopClient, IAPManager, AdManager
 scripts/puzzle/    퍼즐 데이터 모델·생성기·솔버 (PuzzleModel, PuzzleGenerator, PuzzleSolver)
 scripts/ui/        화면별 스크립트(코드로 UI 조립) + 공용 헬퍼(palette.gd, ui_kit.gd, customize_presets.gd)
-assets/fonts/      폰트 3종(sans/serif/handwriting) — Noto 계열 서브셋(한자 제외, 한글 전체+영문 포함)
+assets/fonts/      폰트 3종 — sans/serif는 Noto Sans·Serif KR 서브셋(한자 제외), handwriting은 KOTRA 손글씨체
 assets/themes/     유료 테마 텍스처(나무/물/메탈, 1080x1920) + thumb/ 스와치용 축소본
                    _source/는 가공 전 원본 사진이라 .gitignore
 assets/sounds/     배경음악 2곡(nocturne/moonlight.mp3, 14MB) + 효과음(sfx/), 전부 CC Public Domain
@@ -297,6 +312,7 @@ CLAUDE.md          이 저장소에서 코드를 고칠 때의 규칙
 | SC-08 | 퍼즐 완료 | `scenes/PuzzleComplete.tscn` | `scripts/ui/puzzle_complete.gd` |
 | (범위 외) | 상점 | `scenes/Shop.tscn` | `scripts/ui/shop.gd` |
 | (범위 외) | 꾸미기 | `scenes/Customize.tscn` | `scripts/ui/customize.gd` |
+| (범위 외) | 오픈소스 라이선스 | `scenes/Licenses.tscn` | `scripts/ui/licenses.gd` |
 
 상점/꾸미기는 "범위 외"로 시작했지만 지금은 실제로 동작하는 화면입니다(9번 참고) —
 표시만 남겨둠.

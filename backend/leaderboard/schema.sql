@@ -87,3 +87,18 @@ CREATE TABLE IF NOT EXISTS linked_devices (
 
 CREATE INDEX IF NOT EXISTS idx_linked_devices_account
   ON linked_devices(account_id);
+
+-- ---------- 닉네임 잠금 (신고 검수 결과) ----------
+--
+-- 검수해서 부적절하다고 판단한 uid. 여기 있는 uid(또는 이 uid를 흡수한 계정 —
+-- linked_devices로 따라간다)가 점수를 제출하면 보낸 닉네임 대신
+-- src/index.js의 LOCKED_NICKNAME이 들어간다.
+--
+-- 데일리 점수는 날짜마다 새 행이라, 기존 행의 닉네임만 UPDATE해서는 다음 날 같은
+-- 닉네임이 다시 올라온다. 그걸 막기 위한 표다. 잠금 해제는 행을 지우면 된다.
+-- 조치 방법은 README.md의 "신고 (수동 검수)" 절.
+CREATE TABLE IF NOT EXISTS nickname_locks (
+  uid       TEXT PRIMARY KEY,
+  locked_at INTEGER NOT NULL,
+  note      TEXT NOT NULL DEFAULT ''
+);

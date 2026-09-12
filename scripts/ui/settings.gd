@@ -11,6 +11,13 @@ const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
 const SHOP_SCENE := "res://scenes/Shop.tscn"
 const TUTORIAL_SCENE := "res://scenes/Tutorial.tscn"
 const LEADERBOARD_SCENE := "res://scenes/Leaderboard.tscn"
+const LICENSES_SCENE := "res://scenes/Licenses.tscn"
+
+# 개인정보처리방침을 올려둔 공개 주소. uid·닉네임·기록을 서버로 보내므로 Play 등록에
+# 필수다. 초안은 docs/privacy-policy.md — 운영자 정보를 채워 웹에 올린 뒤 그 주소를
+# 여기와 Play Console(앱 콘텐츠 → 개인정보처리방침) 두 곳에 같은 값으로 넣는다.
+# 비어 있으면 설정 화면에 "준비 중"으로 정직하게 표시한다(버튼 없음).
+const PRIVACY_POLICY_URL := ""
 
 signal _confirm_resolved(result: bool)
 
@@ -76,6 +83,12 @@ func _build_ui() -> void:
 	# 튜토리얼은 첫 실행 때 한 번만 뜨고 끝이라, 다시 보고 싶어도 방법이 없었다.
 	content.add_child(_build_account_row())
 	content.add_child(_build_action_row("게임 방법 다시 보기", "단서 읽는 법과 도구 사용법을 다시 봅니다.", "보기", _on_tutorial_pressed))
+	# 법적 고지 두 줄. 둘 다 없으면 Play 심사에서 걸린다.
+	if PRIVACY_POLICY_URL == "":
+		content.add_child(_build_static_row("개인정보처리방침", "준비 중입니다."))
+	else:
+		content.add_child(_build_action_row("개인정보처리방침", "어떤 정보를 왜 서버로 보내는지 안내합니다.", "열기", _on_privacy_policy_pressed))
+	content.add_child(_build_action_row("오픈소스 라이선스", "이 앱에 쓰인 오픈소스 소프트웨어와 글꼴·음원의 라이선스입니다.", "보기", _on_licenses_pressed))
 
 	# 뒤로가기 버튼 대신, 다른 화면과 같은 하단 탭바를 둔다(항상 떠 있는 내비게이션).
 	root.add_child(UIKit.build_bottom_tab_bar(_colors, "settings", _on_customize_pressed, _on_shop_pressed, _on_back_pressed, _on_leaderboard_pressed, Callable()))
@@ -391,6 +404,12 @@ func _on_account_link_pressed() -> void:
 
 func _on_tutorial_pressed() -> void:
 	get_tree().change_scene_to_file(TUTORIAL_SCENE)
+
+func _on_privacy_policy_pressed() -> void:
+	OS.shell_open(PRIVACY_POLICY_URL)
+
+func _on_licenses_pressed() -> void:
+	get_tree().change_scene_to_file(LICENSES_SCENE)
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)

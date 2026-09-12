@@ -53,11 +53,22 @@ var _undo_stack: Array[Dictionary] = []
 # 이제 별도 Thread에서 생성하고, Game 씬이 generation_finished를 기다리는 동안
 # 로딩 화면을 보여준다. 생성 함수는 씬 트리를 전혀 건드리지 않는 순수 계산이라
 # 스레드에서 돌려도 안전하다.
-var _generation_thread: Thread = null
+#
+# ⚠️ 새 요청이 들어와도 이전 스레드를 기다리지(join) 않는다. 예전엔
+# begin_new_game()이 이전 스레드를 wait_to_finish()로 붙잡아서, 20x20 생성 중에
+# 뒤로 나갔다 새 게임을 누르면 그 수 초 동안 메인 스레드가 통째로 멈췄다.
+# 낡은 결과는 _generation_id로 어차피 버리므로, 이전 스레드는 끝날 때까지
+# 흘려보내고 끝난 뒤에 거둔다(_on_generation_complete). 스레드는 요청 id별로
+# 들고 있다 — Thread 객체는 wait_to_finish() 전에 놓아버리면 안 되기 때문.
+var _generation_threads: Dictionary = {}  # generation_id(int) -> Thread
 var _generating: bool = false
 # 생성 요청마다 증가한다. 이전 요청이 끝나서 돌아왔는데 그 사이 새 요청이
 # 들어왔다면(씬을 빠르게 오갈 때) 낡은 결과를 버리기 위한 표식.
 var _generation_id: int = 0
+
+# 일반 판이 생성에 실패하면(PuzzleGenerator.generate가 null) 새 시드로 다시
+# 만드는 횟수. 데일리는 시드를 바꿀 수 없으므로 재시도하지 않는다.
+const GENERATION_RESEED_LIMIT := 5
 
 func is_generating() -> bool:
 	return _generating
@@ -87,10 +98,10 @@ func begin_new_game(
 
 	var actual_seed := seed_value if seed_value != -1 else randi()
 	_generation_id += 1
-	_join_generation_thread()
 	_generating = true
-	_generation_thread = Thread.new()
-	_generation_thread.start(_generate_in_thread.bind(actual_seed, grid_size, clue_reveal_ratio, _generation_id))
+	var thread := Thread.new()
+	_generation_threads[_generation_id] = thread
+	thread.start(_generate_in_thread.bind(actual_seed, grid_size, clue_reveal_ratio, _generation_id, is_daily_puzzle))
 
 # 서버(GET /daily)가 내려준 시드/난이도/격자로 오늘의 데일리를 시작한다.
 # info는 LeaderboardClient.daily_fetched가 넘겨주는 Dictionary 그대로.
@@ -133,26 +144,42 @@ func _reset_progress() -> void:
 	elapsed_seconds = 0.0
 	_undo_stack.clear()
 
-func _generate_in_thread(seed_value: int, grid_size: int, clue_reveal_ratio: float, generation_id: int) -> void:
+# 생성에 실패하면 model은 null이다. 일반 판은 새 시드로 다시 만들고(시드는 원래
+# 시드에서 결정적으로 뽑는다 — 전역 randi()를 스레드에서 부르지 않기 위함),
+# 데일리는 전 세계가 같은 판을 풀어야 하므로 시드를 바꾸지 않고 실패를 그대로
+# 올린다. 이때 current_puzzle은 null인 채로 generation_finished가 발화한다.
+func _generate_in_thread(seed_value: int, grid_size: int, clue_reveal_ratio: float, generation_id: int, is_daily: bool) -> void:
 	var model := PuzzleGenerator.generate(seed_value, grid_size, clue_reveal_ratio)
+	if model == null and not is_daily:
+		var reseed := RandomNumberGenerator.new()
+		reseed.seed = seed_value
+		for _i in GENERATION_RESEED_LIMIT:
+			model = PuzzleGenerator.generate(reseed.randi(), grid_size, clue_reveal_ratio)
+			if model != null:
+				break
 	call_deferred("_on_generation_complete", model, generation_id)
 
 func _on_generation_complete(model: PuzzleModel, generation_id: int) -> void:
+	# 이 호출은 스레드 함수의 마지막 줄에서 예약되므로, 여기서 기다리는 시간은
+	# 사실상 0이다(스레드가 막 반환하는 중).
+	_reap_generation_thread(generation_id)
 	if generation_id != _generation_id:
 		return  # 그 사이 새 요청이 들어왔다 — 낡은 결과는 버린다.
-	_join_generation_thread()
 	current_puzzle = model
 	_generating = false
 	generation_finished.emit()
 
-func _join_generation_thread() -> void:
-	if _generation_thread != null:
-		if _generation_thread.is_started():
-			_generation_thread.wait_to_finish()
-		_generation_thread = null
+func _reap_generation_thread(generation_id: int) -> void:
+	var thread: Thread = _generation_threads.get(generation_id)
+	_generation_threads.erase(generation_id)
+	if thread != null and thread.is_started():
+		thread.wait_to_finish()
 
 func _exit_tree() -> void:
-	_join_generation_thread()
+	for thread: Thread in _generation_threads.values():
+		if thread.is_started():
+			thread.wait_to_finish()
+	_generation_threads.clear()
 
 # ---------- 데일리 난이도(화면 표시용 사본) ----------
 #

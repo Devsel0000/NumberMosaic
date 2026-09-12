@@ -20,6 +20,125 @@
 
 ## 미출시 (작업 중)
 
+**2026-09-11 · 확인된 버그 일괄 수정 + 법적 고지 + Godot 헤드리스 검사 도입**
+
+남은 일 B절 5건, A절 🔴 2건(법적 고지·닉네임 조치 경로), E절 1건(핀치 줌 안내)을
+처리했다. 이번부터 이 PC에 있는 **Godot 4.7.2 헤드리스로 실제 컴파일·실행 검증**을
+했다(`tools/godot-check.sh`, 아래). 그 과정에서 B절에 없던 버그 2건이 더 나왔다
+(꾸미기 화면 파싱 실패, 데일리 제출 무한 대기).
+
+⚠️ 검증은 데스크톱 헤드리스까지다. 터치 조작, 안드로이드 플러그인, 실기 레이아웃은
+여전히 미검증.
+
+- **[scripts/ui/ui_kit.gd](./scripts/ui/ui_kit.gd)** — [회귀 수정] ⚠️
+  `apply_line_edit_style()` 복구. `bc08ede`에서 `_circle_texture`를 걷어낼 때 이
+  함수까지 같이 지워졌는데 `customize.gd:708`이 여전히 부르고 있어서, **customize.gd
+  전체가 파싱 오류로 로드되지 않았다**(= 꾸미기 탭이 열리지 않음). 정적 확인만 하던
+  시기라 남은 일 목록에도 없던 문제다. 원본 그대로 되살렸다.
+
+- **[scripts/puzzle/PuzzleGenerator.gd](./scripts/puzzle/PuzzleGenerator.gd)** —
+  200회 다 실패하면 **`null`을 돌려준다.** 예전엔 마지막 시도를 그대로 반환했는데
+  `_hide_clues()`를 건너뛰어 **단서가 전부 보이는 데다 논리 검증도 통과 못 한 판**이었다.
+  ⚠️ 경고만 찍고 그 판을 내보내도록 되돌리지 말 것. 성공하는 시드는 전과 같은
+  시도에서 멈추므로 **이미 나간 데일리 판의 모양은 바뀌지 않는다**(테스트로 확인).
+
+- **[scripts/autoload/GameManager.gd](./scripts/autoload/GameManager.gd)**
+  - ⚠️ **새 요청이 들어와도 이전 생성 스레드를 기다리지 않는다.** 예전엔
+    `begin_new_game()`이 `wait_to_finish()`로 붙잡아서, 20x20 생성 중에 나갔다가 새
+    게임을 누르면 그동안 메인 스레드가 멈췄다. 이제 스레드를 요청 id별로 들고 있다가
+    끝난 뒤 거둔다(`_reap_generation_thread`). 낡은 결과는 원래 있던 `_generation_id`
+    비교로 버린다. 테스트에서 연달아 세 번 요청해도 0ms에 반환, 낡은 20x20 스레드
+    둘은 뒤에서 391프레임 동안 돌다 정리됐다.
+  - 생성 실패(`null`) 처리: 일반 판은 원래 시드에서 결정적으로 뽑은 새 시드로 최대
+    5번 더 만든다. 데일리는 전 세계가 같은 판이어야 하므로 **재시도하지 않고**
+    `current_puzzle = null`로 `generation_finished`를 보낸다.
+
+- **[scripts/ui/game.gd](./scripts/ui/game.gd)** — 생성 실패 시 로딩 오버레이를
+  "퍼즐을 만들지 못했어요" + 홈으로 버튼으로 바꾼다(`_show_generation_failure`).
+  빈 판이나 무한 로딩 대신 사실대로 알린다. 생성기를 강제로 실패시켜 화면에 뜨는
+  것까지 확인했다.
+
+- **[scripts/puzzle/PuzzleModel.gd](./scripts/puzzle/PuzzleModel.gd)** —
+  `memo_colors`가 없거나 크기가 안 맞는 옛 세이브를 "메모 없음"(-1) 격자로 채운다.
+  예전엔 빈 배열로 올려서 칸을 누르는 순간 `memo_colors[y][x]` 범위 밖 접근이 났다.
+  남은 일에는 "SaveManager 필수 키에 추가"라고 적어뒀는데, 그러면 **진행 중이던 판을
+  버리게 돼서** 대신 복구하는 쪽을 택했다. `seed_value`도 없으면 0으로 받는다.
+
+- **[scripts/autoload/LeaderboardClient.gd](./scripts/autoload/LeaderboardClient.gd)** —
+  `_refetch_token_for()` 두 가지.
+  - ⚠️ **[새로 발견] 무한 대기.** GDScript 람다는 바깥 지역변수를 값으로 캡처해서,
+    람다 안에서 `done = true`로 바꿔도 바깥 `while not done`에는 보이지 않았다.
+    토큰이 없을 때(앱을 껐다 켜서 이어 푼 데일리) **제출이 영원히 끝나지 않고 순위에도
+    안 올라갔다.** 결과를 Dictionary에 담게 고쳤다. 캡처 동작은 Godot으로 직접 확인.
+  - 원래 알려져 있던 연결 누수: `CONNECT_ONE_SHOT` 둘 중 발화한 쪽만 풀리던 것을,
+    끝난 뒤 둘 다 직접 끊도록 바꿨다.
+
+- **[backend/leaderboard/src/index.js](./backend/leaderboard/src/index.js)**
+  - `MAX_NICKNAME_LEN` 20 → **12**(클라이언트와 같게). API를 직접 치면 20자가 들어가
+    순위 줄이 밀렸다. 이미 들어간 13자 이상 닉네임은 그대로 남는다.
+  - **닉네임 잠금.** 신고를 검수해 SQL로 닉네임을 바꿔도, 데일리 점수는 날짜마다 새
+    행이라 **다음 날 같은 닉네임이 다시 올라왔다.** `nickname_locks`에 있는 uid(또는 그
+    uid를 흡수한 계정 — `linked_devices`)의 제출은 `LOCKED_NICKNAME`으로 저장한다.
+    잠금 조회가 실패하면(표가 아직 없음) 잠기지 않은 것으로 보고 제출은 받는다.
+  - ⚠️ **배포 전 `npm run db:init`을 먼저**(표 추가). 순서가 바뀌어도 제출은 되지만
+    잠금이 먹지 않는다. Node가 없는 환경이라 **JS는 실행 검증하지 못했다.**
+    → **2026-09-12 배포 완료**(소유자). 실제 제출로 12자 제한·잠금이 도는지는 아직
+    확인 전이다.
+
+- **[backend/leaderboard/schema.sql](./backend/leaderboard/schema.sql)** —
+  `nickname_locks` 표 추가. **[backend/leaderboard/README.md](./backend/leaderboard/README.md)** —
+  검수 절차에 잠금·해제 쿼리 추가.
+
+- **[scripts/ui/settings.gd](./scripts/ui/settings.gd)** — 법적 고지 두 줄 추가
+  (Play 심사 필수). 개인정보처리방침은 `PRIVACY_POLICY_URL`이 비어 있으면 "준비 중"만
+  표시한다(버튼 없음 — 되는 척하지 않는다).
+
+- **[scripts/ui/licenses.gd](./scripts/ui/licenses.gd) · [scenes/Licenses.tscn](./scenes/Licenses.tscn) 신설** —
+  오픈소스 라이선스 화면. 우리가 넣은 것은 `assets/legal/open_source_licenses.txt`에서,
+  Godot 엔진과 엔진 내장 서드파티는 `Engine.get_license_info()` 등으로 읽는다(엔진을
+  올리면 목록이 저절로 따라간다). 섹션은 접힌 채 시작하고 펼칠 때 처음 한 번만 본문을
+  만든다(엔진 쪽이 수천 줄). 라이선스 원문의 70자 강제 줄바꿈은 문단 안에서만 이어
+  붙인다 — 글자는 바꾸지 않는다.
+
+- **[assets/legal/open_source_licenses.txt](./assets/legal/open_source_licenses.txt) 신설** —
+  라이선스 전문은 손으로 옮기지 않고 원본에서 가져왔다: 플러그인 둘은 `addons/*/LICENSE`,
+  Billing은 GitHub 저장소의 LICENSE, OFL은 github.com/notofonts/noto-cjk 의 LICENSE.
+  폰트 저작권 줄은 폰트 파일의 name 테이블에서 읽었다.
+
+- **[export_presets.cfg](./export_presets.cfg)** — ⚠️ `include_filter="assets/legal/*"`.
+  `.txt`는 Godot 리소스가 아니라 기본 내보내기에서 빠진다. **지우면 APK의 라이선스
+  화면이 "고지 파일을 읽지 못했습니다"로 빈다.** (내보내기 템플릿으로 실제 APK를
+  뽑아 확인하지는 못했다.)
+
+- **[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)** — 빠져 있던 플러그인 3종과
+  글꼴을 추가하고, 앱 화면용 파일과의 역할 분담을 적었다. ⚠️ **`handwriting.ttf`는
+  Noto가 아니라 KOTRA 손글씨체였다**(name 테이블 확인). README가 "Noto 계열"이라고
+  적어둔 건 틀렸다. **상업적 사용 가능은 2026-09-12에 확인했다**(소유자 확인) — 저작권
+  표시는 앱 고지에 유지한다.
+
+- **[docs/privacy-policy.md](./docs/privacy-policy.md) 신설** — 개인정보처리방침 **초안**.
+  `schema.sql`과 클라이언트 코드가 실제로 보내고 저장하는 값만 기준으로 적었다.
+  운영자 정보·시행일·"확인 필요" 항목을 채워 웹에 올려야 쓸 수 있다. 법률 자문 아님.
+
+- **[scripts/ui/tutorial.gd](./scripts/ui/tutorial.gd)** — 5번째 장 "확대와 이동" 추가
+  (6장). 핀치 줌·팬이 구현돼 있었지만 어디에도 안내가 없었다. 되돌리는 방법 문구는
+  `game.gd`의 동작(최소 배율에서 손을 떼면 1배율·원위치)에 맞췄다 — 한쪽을 바꾸면
+  같이 고칠 것.
+
+- **[tools/godot-check.sh](./tools/godot-check.sh) · `tools/godot_check/` 신설** —
+  임시 복사본에서 Godot 헤드리스로 전 스크립트 컴파일 + 퍼즐 테스트 + 생성 스레드
+  테스트. ⚠️ **저장소에 대고 Godot을 직접 돌리지 않는다** — 4.7로 열면
+  `project.godot`의 `config/features`가 `"4.7"`로 다시 써지는 걸 확인했다.
+  `tools/.gdignore`로 내보내기에서 뺐다. F절의 "테스트가 하나도 없다"의 첫걸음이다.
+
+- **[CLAUDE.md](./CLAUDE.md)** — "Godot이 설치돼 있지 않다" → 검사 스크립트 사용법으로
+  교체. GDScript 람다 캡처 함정 추가.
+
+- **[README.md](./README.md)** — 생성 실패 처리, 핀치 줌 복귀 조건(예전 서술 "배율 ≈1배"는
+  실제 코드와 달랐다 — 최소 배율 0.6에서 손을 뗄 때다), 법적 고지, 폰트 출처, 그리고
+  플러그인 연동 뒤에도 "스텁"이라고 적혀 있던 곳들을 고쳤다.
+
+
 **2026-09-08 · Play Billing 연동 — IAPManager 스텁을 실제 구현으로**
 
 플러그인은 [godot-sdk-integrations/godot-google-play-billing](https://github.com/godot-sdk-integrations/godot-google-play-billing)
@@ -1570,60 +1689,54 @@ PGS·AdMob·Play Billing 플러그인은 전부 Gradle 빌드에서만 동작한
 
 #### A. 출시 차단 — 고치기 전엔 스토어에 올리면 안 되는 것
 
-- [ ] 🔴 **구매 확인(acknowledge)/소비(consume)가 코드에 없다.** Google Play는 3일 안에
-      acknowledge 안 하면 **자동 환불**하고, 소모성 상품은 consume 해야 다시 살 수 있다.
-      지금 서버는 검증만 한다 — **이대로 출시하면 모든 결제가 3일 뒤 환불되고 픽팩은
-      계정당 한 번만 팔린다.** 실제 결제 테스트 전에 반드시. (상세: `backend/shop/README.md`)
-- [ ] 🔴 **계정 시스템이 없다 — 산 것이 영구 소실된다.** 지금은 기기 로컬 uid가 유일한
-      신원이라, 재설치하거나 폰을 바꾸면 **산 테마·픽·기록이 전부 사라지고 복구 경로가
-      없다.** 픽을 현금으로 파는 이상 이건 환불 분쟁 사유다.
-      → **설계 완료: [docs/account-plan.md](./docs/account-plan.md)**
-      (Google Play Games 로그인으로 신원을 얻고, 돈이 걸린 값은 D1 서버 권위를 유지.
-      서버 작업 A단계는 플러그인 없이도 진행할 수 있다.)
-- [ ] 🔴 **설정 화면에 법적 필수 항목이 없다** — 개인정보처리방침 링크(uid·닉네임을
-      서버로 보내므로 Play 등록에 필요), 오픈소스 고지(`THIRD_PARTY_NOTICES.md`를
-      만들어놓고 앱에서 볼 방법이 없다). **둘 다 없으면 Play 심사에서 걸린다.**
-- [ ] 🔴 **닉네임 신고를 처리할 경로가 없다.** `backend/leaderboard`가 `reports` 테이블에
-      쌓기만 하고 차단·삭제 수단이 없다. 전 세계에 노출되는 사용자 입력이라 필요.
-- [ ] 릴리스 키스토어 생성(`keytool`). **비밀번호는 `export_presets.cfg`가 아니라
-      `GODOT_ANDROID_KEYSTORE_RELEASE_*` 환경 변수에** 둘 것.
+`[2026-09-11]` 코드로 할 수 있는 건 전부 끝났다. 남은 건 전부 사람이 콘솔·문서에서
+해야 하는 일이다.
+
+- [x] ~~구매 확인(acknowledge)/소비(consume)가 코드에 없다~~ → 2026-09-08
+      `IAPManager`가 서버 검증 성공 뒤 `consume_purchase()`(확인 겸함). 실결제 미검증.
+- [ ] 🔴 **계정 시스템 — 충돌 선택 화면이 없다.** 서버(A단계)와 클라이언트 B단계 1~3은
+      끝났다(2026-09-08). **B단계 4번(계정에 이미 데이터가 있을 때 어느 쪽으로 이어갈지
+      고르는 화면)이 없어서, 그 경우 `CONFLICT` 상태로 멈춘다.** 무엇을 어떻게 보여줄지
+      정해야 착수할 수 있다([docs/account-plan.md](./docs/account-plan.md) 8절).
+- [x] ~~설정 화면에 법적 필수 항목이 없다~~ → 2026-09-11 오픈소스 라이선스 화면 추가,
+      개인정보처리방침 줄 추가. **단 방침은 초안([docs/privacy-policy.md](./docs/privacy-policy.md))만
+      있다** — 채워서 웹에 올리고 `settings.gd`의 `PRIVACY_POLICY_URL`에 넣어야 끝난다.
+- [ ] 🔴 **개인정보처리방침 게시.** 위 초안의 `[대괄호]`·"확인 필요"를 채우고 공개 URL로
+      올린 뒤 `PRIVACY_POLICY_URL`과 Play Console 두 곳에 넣는다. 그 전까지 설정 화면은
+      "준비 중"이다.
+- [x] ~~KOTRA 손글씨체(`handwriting.ttf`) 이용 조건 확인~~ → 2026-09-12 **상업적 사용
+      가능 확인됨**(소유자 확인). 저작권 표시는 앱 고지에 유지한다.
+- [x] ~~닉네임 신고를 처리할 경로가 없다~~ → 2026-09-11 `nickname_locks` + 검수 절차
+      (`backend/leaderboard/README.md`). **2026-09-12 배포 완료.** 여전히 수동 검수다 —
+      PGS 표시 이름을 빌려 쓰면 검수 자체가 없어진다(account-plan 6절).
+- [x] ~~릴리스 키스토어 생성~~ → 2026-09-08 (`C:\Users\kts64\keystores\`, 비밀번호는
+      환경 변수). 키스토어 파일은 **다른 곳에 백업**해 둘 것 — 잃어버리면 같은 앱으로
+      업데이트를 못 올린다(Play 앱 서명을 쓰면 업로드 키 재설정은 가능).
 - [ ] **스토어 등록 자산** — `icon.svg`는 128×128 임시 도형이다. 512×512 아이콘,
       피처 그래픽, 스크린샷, 스토어 설명이 전부 없다.
+- [ ] **AdMob UMP 동의 화면(GDPR)** — EEA 사용자에게 필요. 코드 작업이지만 AdMob
+      콘솔의 "개인정보 보호 및 메시지"에서 메시지를 먼저 만들어야 한다.
 
 #### B. 확인된 버그 — 재현 조건까지 아는 것
 
-전부 코드를 읽어 확인했고, 고치는 방법까지 적어뒀다.
+`[2026-09-11]` 아래 5건은 고쳤고 Godot 헤드리스로 실행 확인했다(상세는 위 2026-09-11 항목).
 
-- [ ] 🟠 **퍼즐 생성이 200회 다 실패하면 단서가 전부 보이는 판이 나온다.**
-      `[확인 2026-09-07]` `PuzzleGenerator.generate()`가 `if not solved:` 가지에서
-      `_hide_clues()`를 건너뛰는데, `model.clues_shown`은 `_all_clues_shown(size)`인
-      채로 남는다. **논리 검증도 통과 못 한 판이 그대로 나가는 것**이라 사실상 두 겹의
-      실패다. `push_warning`만 하고 넘어가지 말고 다른 시드로 재시도하거나 실패를
-      호출부에 알려야 한다. (`scripts/puzzle/PuzzleGenerator.gd:52`)
-- [ ] 🟠 **옛 세이브가 크래시를 낼 수 있다.** `[확인 2026-09-07]` `SaveManager`의 필수 키
-      목록이 `["size", "clues", "clues_shown", "solution", "cell_states"]`라
-      **`memo_colors`가 빠져 있고**, `PuzzleModel.from_dict()`는 없으면 빈 배열로 둔다.
-      필수 키에 한 줄 추가하면 끝. (`scripts/autoload/SaveManager.gd:49`)
-- [ ] 🟠 **서버 닉네임 최대 길이가 클라이언트와 다르다.** `[확인 2026-09-07]`
-      서버 `MAX_NICKNAME_LEN = 20`인데 클라이언트는 12자로 자른다
-      (`main.gd:693`). API를 직접 치면 20자가 들어가 리더보드 줄 레이아웃이 밀린다.
-      서버를 12로 맞출 것. (`backend/leaderboard/src/index.js:21`)
-- [ ] 🟡 **퍼즐 생성 중 새 게임을 시작하면 메인 스레드가 멈춘다.** `[확인 2026-09-07]`
-      `GameManager.begin_new_game()`이 `_join_generation_thread()`로 블로킹한다
-      (`GameManager.gd:90`). `_generation_id`로 낡은 결과를 버리는 장치가 **이미 있으니**
-      join 대신 흘려보내면 된다.
-- [ ] 🟡 **`LeaderboardClient._refetch_token_for()`가 연결을 흘린다.** `[확인 2026-09-07]`
-      `daily_fetched` / `daily_fetch_failed`에 `CONNECT_ONE_SHOT`을 둘 다 걸어놓고
-      (`LeaderboardClient.gd:146-147`) 실제로는 하나만 발화하므로, 나머지 하나가
-      해제되지 않고 남는다. 조회할 때마다 조금씩 샌다.
+- [x] ~~퍼즐 생성 200회 실패 시 단서가 전부 보이는 판~~ → `null` 반환 + 일반 판 재시드 /
+      데일리는 실패 화면.
+- [x] ~~옛 세이브 크래시(`memo_colors` 없음)~~ → `from_dict()`가 빈 메모 격자로 복구
+      (세이브를 버리는 대신).
+- [x] ~~서버 닉네임 최대 길이 20~~ → 12. 2026-09-12 배포 완료. 이미 들어간 긴 닉네임은 남는다.
+- [x] ~~생성 중 새 게임 시 메인 스레드 멈춤~~ → 이전 스레드를 기다리지 않고 나중에 거둔다.
+- [x] ~~`_refetch_token_for()` 연결 누수~~ → 그리고 그 밑에 있던 **무한 대기**(람다 값
+      캡처)까지 같이 고쳤다.
 - [ ] 낱개 "테라코타" 채우기색은 여전히 클루 글자 대비 **3.49**(기준 4.5 미달).
-      색값을 바꾸면 이미 고른 사용자에게 영향이 있어 보류 중.
+      색값을 바꾸면 이미 고른 사용자에게 영향이 있어 보류 중 — **결정 필요.**
 
 #### C. 실기에서만 확인 가능 — 데스크톱에서는 검증 불가
 
 `export_presets.cfg`는 만들어뒀으니 첫 항목만 하면 테스트 APK가 나온다.
 
-- [ ] **JDK 17 + Android SDK 경로 지정** — `에디터 설정 > 내보내기 > Android`
+- [x] ~~JDK 17 + Android SDK 경로 지정~~ → 2026-09-08 JDK 17은 불필요(Android Studio 번들 JBR 21로 빌드됨)
 - [ ] APK 뽑아서 실기 확인 — **뒤로가기 8화면 / 노치 안전영역 / 진동 / 터치 타깃 체감**.
       노치는 실기가 없으면 Android Studio 에뮬레이터의 Display cutout 설정으로 재현된다.
 - [ ] **배경음악 2곡이 실제로 임포트·재생되는지** — `nocturne.mp3` / `moonlight.mp3`의
@@ -1634,23 +1747,29 @@ PGS·AdMob·Play Billing 플러그인은 전부 Gradle 빌드에서만 동작한
       근본 해결은 기준 해상도를 540 → 360 폭으로 낮추고 모든 크기를 다시 잡는 것.
 
 - [ ] **핀치 줌·팬 제스처가 실제 터치에서 자연스러운지.** 구현은 돼 있지만 마우스로만
-      확인했다. (발견 자체가 안 된다는 문제는 E절에 따로 있다.)
+      확인했다. (튜토리얼 안내는 2026-09-11에 붙였다.)
 - [ ] **커스텀 폰트(세리프/필기체)를 골랐을 때 전체 화면 가독성.**
 - [ ] **폰트 서브셋의 실기 로딩 속도** — `sans` 2.5MB / `serif` 8.4MB로 작지 않다.
 
 #### D. 외부 계정이 있어야 진행되는 것 (광고·결제)
 
+`[2026-09-11]` 플러그인 연동(코드)은 전부 끝났다. 남은 건 콘솔 작업과 실기 확인이다.
+
+- [ ] **결제 프로필**(Play Console → 설정) — 심사에 며칠~몇 주. 이게 없으면 상품을 못 판다.
 - [ ] **Play Console 상품 5개 등록** — `backend/shop/README.md`의 "Play Console 결제
       상품" 절에 ID·가격·주의사항 정리해뒀다. 전부 **관리형 상품(소모성)**이고
-      **구독이 아니다**.
-- [ ] Play Billing 플러그인 설치 + `IAPManager.gd`의 스텁 교체
-- [ ] AdMob 플러그인 설치 + 광고 단위 생성 + SSV 콜백 URL 등록.
-      `handleAdmobSsv`의 서명 검증은 **실제 서명된 콜백으로 테스트한 적이 없다** —
-      AdMob 콘솔의 SSV 테스트 기능으로 반드시 재검증할 것.
-- [ ] 플러그인을 붙이면 `export_presets.cfg`의 `gradle_build/use_gradle_build`를
-      **`true`로 바꾸고** 안드로이드 빌드 템플릿을 설치한다(플러그인은 Gradle 빌드 전용).
-- [ ] 광고 붙인 뒤 **광고 제거 이용권이 실제로 전면광고를 막는지** 확인
-      (게이트는 넣어뒀지만 광고가 스텁이라 미검증).
+      **구독이 아니다**(`ad_removal_30d`도 소모성).
+- [ ] **릴리스 서명 AAB를 내부 테스트 트랙에 업로드** + **라이선스 테스트 계정 등록**.
+      결제창은 트랙에 올린 빌드에서만 뜬다(로컬 디버그 APK로는 안 뜬다).
+- [x] ~~Play Billing 플러그인 설치 + `IAPManager.gd` 스텁 교체~~ → 2026-09-08
+- [x] ~~AdMob 플러그인 설치 + 광고 단위 생성~~ → 2026-09-08
+- [ ] ⚠️ **`AdManager.TEST_DEVICE_IDS`에 개발 기기 등록** — 비어 있다. 이대로 자기 광고를
+      보거나 누르면 무효 트래픽으로 AdMob 계정이 정지될 수 있다. 앱을 한 번 실행하면
+      logcat에 기기 ID가 찍힌다.
+- [ ] `handleAdmobSsv`의 서명 검증은 **실제 광고에서 온 콜백으로는 아직 안 봤다**(콘솔의
+      SSV 테스트로만 확인). 첫 실기 광고 뒤 픽이 실제로 들어오는지 확인.
+- [x] ~~`use_gradle_build` true + 빌드 템플릿~~ → 2026-09-08
+- [ ] 광고 붙인 뒤 **광고 제거 이용권이 실제로 전면광고를 막는지** 실기 확인.
 
 #### E. 미완성 기능 — "되는 척"하고 있지는 않은 것들
 
@@ -1662,17 +1781,17 @@ PGS·AdMob·Play Billing 플러그인은 전부 Gradle 빌드에서만 동작한
       바로 동작한다. **지금은 800픽을 받고 평면 색만 준다.**
 - [ ] **효과음 3종이 임시 합성음이다.** `assets/sounds/sfx/*.wav`는 파이썬 `wave`
       모듈로 만든 단순 톤이다. 파일 이름만 유지하면 교체만 하면 된다.
-- [ ] **핀치 줌이 있는데 아무도 모른다.** 두 손가락 확대/이동과 리셋이 구현돼 있지만
-      튜토리얼에도 화면에도 안내가 없다.
+- [x] ~~핀치 줌이 있는데 아무도 모른다~~ → 2026-09-11 튜토리얼 5번째 장.
 
 #### F. 품질·기술 부채 — 급하지 않지만 쌓이는 것
 
-- [ ] **테스트가 하나도 없다.** `PuzzleSolver`/`PuzzleGenerator`는 순수 함수라
-      테스트하기 쉽고, "생성된 판이 정말 논리만으로 풀리는가"가 이 게임의 핵심 보증인데
-      지금 검증 수단이 없다. (위 B의 200회 실패 버그도 테스트가 있었으면 잡혔다.)
+- [~] **테스트** — 2026-09-11 `tools/godot-check.sh` 도입(전 스크립트 컴파일 + 퍼즐
+      생성 결정성·풀림 보장 + 옛 세이브 복구 + 생성 스레드). 남은 것: `PuzzleSolver`
+      단독 케이스(손으로 만든 판), 20x20 생성 시간 측정, CI에 붙이기.
 - [ ] **D1 테이블 정리 작업이 없다.** `used_reward_tokens`·`pix_spends`·`scores`·
       `reports`가 무한히 쌓인다. `schema.sql`에 정리용 `DELETE`를 주석으로 적어뒀지만
-      실행하는 곳이 없다(두 Worker 모두 `scheduled` 핸들러·cron 없음).
+      실행하는 곳이 없다(두 Worker 모두 `scheduled` 핸들러·cron 없음). **보관 기간을
+      정해야 한다** — 개인정보처리방침 3절의 빈칸과 같은 결정이다.
 - [ ] **다국어 대응이 없다.** 모든 문구가 GDScript에 한국어로 하드코딩돼 있다.
 - [ ] `leaderboard.gd` / `settings.gd`는 아직 화면을 통째로 다시 그려 스크롤이 위로 튄다.
 - [ ] `docs/design/Customize.dc.html`, `Shop.dc.html` 목업을 새 구조에 맞게 갱신.
@@ -1682,8 +1801,9 @@ PGS·AdMob·Play Billing 플러그인은 전부 Gradle 빌드에서만 동작한
 - [ ] **`_hide_clues()` 성능 실측이 없다.** 클루를 하나 숨길 때마다 솔버를 처음부터
       다시 돌린다. `PuzzleSolver.solve()`를 큐 기반 전파로 바꿔 이론적 비효율은 줄였지만
       실기에서 재본 적이 없다. (큰 격자에서 생성이 느리면 여기가 먼저 의심 대상이다.)
-- [ ] `THIRD_PARTY_NOTICES.md`의 **원본 퍼즐(Simon Tatham) 라이선스 원문 재대조** —
-      요약만 적어뒀고 원문과 한 줄씩 맞춰본 적이 없다.
+- [x] ~~원본 퍼즐(Simon Tatham) 라이선스 원문 재대조~~ → 2026-09-11 공식 사이트
+      (chiark.greenend.org.uk 매뉴얼 부록 A)와 단어 단위로 대조해 **동일**. 표기 차이는
+      `(c)` 유무, 따옴표 모양, "Didi Kohen, and"의 쉼표 하나뿐이다.
 
 #### G. 저장소·자산 관리
 

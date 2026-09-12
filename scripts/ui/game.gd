@@ -118,6 +118,8 @@ var _pending_hint: String = ""
 # 힌트 대상 칸을 고른 뒤 서버에 픽 차감을 확인받는 동안의 좌표. 이 동안은
 # 격자 입력을 전부 막는다(중복 요청 방지 — 자세한 이유는 _on_cell_touched 참고).
 var _hint_target := Vector2i(-1, -1)
+# 로딩 오버레이의 점 깜빡임. 생성 실패 화면으로 바꿀 때 멈춰야 해서 들고 있는다.
+var _loading_tween: Tween
 
 func _ready() -> void:
 	_colors = Palette.current()
@@ -185,8 +187,49 @@ func _ensure_puzzle_ready() -> bool:
 	await GameManager.generation_finished
 	if not is_inside_tree():
 		return false
+	# 논리만으로 풀리는 판을 끝내 못 만들었다(데일리는 시드를 바꿀 수 없어 재시도도
+	# 안 한다 — GameManager._generate_in_thread). 빈 화면에 멈춰 두지 않고 사실대로
+	# 알린 뒤 홈으로 돌려보낸다.
+	if GameManager.current_puzzle == null:
+		_show_generation_failure(overlay)
+		return false
+	_loading_tween.kill()
 	overlay.queue_free()
 	return true
+
+func _show_generation_failure(overlay: Control) -> void:
+	if _loading_tween != null:
+		_loading_tween.kill()
+	UIKit.clear_children(overlay)
+
+	var center := CenterContainer.new()
+	center.anchor_right = 1.0
+	center.anchor_bottom = 1.0
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(center)
+
+	var vbox := VBoxContainer.new()
+	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_theme_constant_override("separation", 12)
+	vbox.custom_minimum_size = Vector2(280, 0)
+	center.add_child(vbox)
+
+	var title := UIKit.styled_label("퍼즐을 만들지 못했어요", _colors.text_primary, 16)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(title)
+
+	var body := UIKit.styled_label("논리만으로 풀리는 판이 나오지 않았어요.\n홈으로 돌아가 다른 판을 시작해 주세요.", _colors.text_secondary, 13)
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(body)
+
+	var home_button := Button.new()
+	home_button.text = "홈으로"
+	home_button.custom_minimum_size = Vector2(0, 48)
+	home_button.focus_mode = Control.FOCUS_NONE
+	UIKit.apply_flat_button(home_button, _colors.accent, _colors.text_oninverse, 999)
+	home_button.pressed.connect(func() -> void: get_tree().change_scene_to_file(MAIN_SCENE))
+	vbox.add_child(home_button)
 
 # 생성이 끝날 때까지 덮어두는 화면. 입력을 막고(mouse_filter STOP), 점 세 개가
 # 천천히 깜빡여서 "멈춘 게 아니라 계산 중"이라는 걸 보여준다.
@@ -219,9 +262,9 @@ func _build_loading_overlay() -> Control:
 	UIKit.pin_default_font(dots)
 	vbox.add_child(dots)
 
-	var tween := create_tween().set_loops()
-	tween.tween_property(dots, "modulate:a", 0.25, 0.55).set_trans(Tween.TRANS_SINE)
-	tween.tween_property(dots, "modulate:a", 1.0, 0.55).set_trans(Tween.TRANS_SINE)
+	_loading_tween = create_tween().set_loops()
+	_loading_tween.tween_property(dots, "modulate:a", 0.25, 0.55).set_trans(Tween.TRANS_SINE)
+	_loading_tween.tween_property(dots, "modulate:a", 1.0, 0.55).set_trans(Tween.TRANS_SINE)
 
 	return overlay
 

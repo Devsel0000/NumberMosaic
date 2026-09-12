@@ -1,5 +1,11 @@
 # 서드파티 라이선스 고지
 
+> 이 파일은 **개발자용 기록**이다(출처·판단 근거·리스크 메모). 앱 사용자에게 보여주는
+> 고지는 [assets/legal/open_source_licenses.txt](./assets/legal/open_source_licenses.txt)이고
+> 설정 → 오픈소스 라이선스 화면(`scripts/ui/licenses.gd`)이 그걸 띄운다. Godot 엔진과
+> 엔진 내장 구성요소의 고지는 그 화면이 `Engine` API로 직접 읽는다.
+> **서드파티를 추가하면 두 파일을 같이 고칠 것.**
+
 ## Simon Tatham's Portable Puzzle Collection — Mosaic
 
 이 프로젝트의 퍼즐 생성 로직은 Simon Tatham's Portable Puzzle Collection에
@@ -16,8 +22,10 @@ Godot(GDScript)로 새로 구현(포팅)한 것입니다.
 아래 텍스트는 Simon Tatham's Portable Puzzle Collection의 활성 GitHub 미러
 (`https://github.com/x-sheep/puzzles`, 원본 개발자 사이트 `chiark.greenend.org.uk`가
 자동 조회에서 라이선스 파일 경로에 한해 응답하지 않아 미러에서 확보)의 `LICENCE` 파일을
-그대로 인용한 것입니다. **정식 출시 전, 가능하면 원본 사이트 또는 공식 저장소
-(`git.tartarus.org/simon/puzzles.git`)에서 한 번 더 대조 확인을 권장합니다.**
+그대로 인용한 것입니다. **2026-09-11 원본 사이트의 매뉴얼 부록 A
+(`https://www.chiark.greenend.org.uk/~sgtatham/puzzles/doc/licence.html`)와 단어 단위로
+대조해 동일함을 확인했다** — 차이는 `(c)` 유무, 따옴표 모양, "Didi Kohen, and"의 쉼표
+하나뿐이다(git.tartarus.org는 자동 조회에 403을 준다).
 
 ```
 This software is copyright (c) 2004-2024 Simon Tatham.
@@ -49,13 +57,44 @@ SOFTWARE.
 ```
 
 이 프로젝트 자체의 코드는 [LICENSE](./LICENSE)에 명시된 MIT License를 따릅니다.
-원본 알고리즘/규칙에서 파생된 부분은 원본 저작자의 저작권을 존중하며, 게임 내
-"크레딧" 화면(SC-03 메인 또는 설정 하위)에 위 출처와 라이선스 전문을 반드시 노출합니다.
-(리스크 R-06: MIT 라이선스 고지 누락 대응)
+원본 알고리즘/규칙에서 파생된 부분은 원본 저작자의 저작권을 존중하며, 설정 →
+오픈소스 라이선스 화면에 위 출처와 라이선스 전문을 노출한다.
+(리스크 R-06: MIT 라이선스 고지 누락 대응 — 2026-09-11 앱 화면으로 해소)
 
 ## Godot Engine
 
 - https://godotengine.org/license (MIT License)
+- 엔진 안에 들어 있는 서드파티(FreeType, mbedTLS 등)는 `Engine.get_copyright_info()` /
+  `Engine.get_license_info()`로 앱 화면에 그대로 띄운다. 엔진을 올리면 목록도 따라간다.
+
+## Android 플러그인 (`addons/`)
+
+| 플러그인 | 버전 | 라이선스 | 원문 |
+|---|---|---|---|
+| godot-play-game-services | v3.4.0 | MIT (© 2023 Jacob Ibáñez Sánchez) | `addons/GodotPlayGameServices/LICENSE` |
+| godot-admob-plugin (Poing Studios) | v5.0.0 | MIT (© 2023-present Poing Studios) | `addons/admob/LICENSE` |
+| godot-google-play-billing | v3.3.0 | MIT (© 2020 Godot Engine contributors) | 애드온 폴더에 LICENSE가 없어서 GitHub 저장소의 LICENSE를 앱 고지 파일에 옮겨 적었다 |
+
+플러그인이 끌어오는 Google SDK(Play Services, AdMob SDK, Play Billing Library)는
+Android SDK 약관을 따르는 바이너리 의존성이라 위 표에 넣지 않았다. 전부 고지하려면
+Google의 `oss-licenses-plugin`을 Gradle에 붙이는 방법이 있다 — 필수는 아니다.
+
+## 글꼴 (`assets/fonts/`)
+
+폰트 파일의 name 테이블을 읽어 확인한 값이다(파일 이름만으로는 알 수 없다).
+
+- `sans.ttf` — **Noto Sans KR** (© 2014-2021 Adobe, Reserved Font Name 'Source'),
+  SIL Open Font License 1.1. 한자를 뺀 서브셋.
+- `serif.ttf` — **Noto Serif KR** (© 2017-2023 Adobe), SIL OFL 1.1. 한자를 뺀 서브셋.
+  - OFL은 서브셋(수정본)을 허용하되 **라이선스 전문을 같이 배포**할 것과 **Reserved
+    Font Name을 수정본 이름으로 쓰지 말 것**을 요구한다. 전문은 앱 고지 파일에 넣었고,
+    예약명은 'Source'라 'Noto Sans KR'이라는 이름은 문제되지 않는다.
+  - 전문은 github.com/notofonts/noto-cjk 의 `Sans/LICENSE`를 그대로 옮겼다.
+- `handwriting.ttf` — **KOTRA 손글씨체**(KOTRA_SONGEULSSI, "Copyright 2020 KOTRA.
+  All right reserved."). **Noto가 아니다** — README가 "Noto 계열 서브셋"이라고
+  적어뒀던 건 이 파일에 한해 틀렸다. OFL이 아니라 KOTRA 자체 이용 조건을 따르며,
+  **상업적 사용이 가능함을 2026-09-12에 확인했다**(프로젝트 소유자 확인).
+  앱 고지에는 KOTRA 저작권 표시를 넣는다 — 이건 계속 유지할 것.
 
 ## 배경음악 (assets/sounds/nocturne.mp3, moonlight.mp3)
 

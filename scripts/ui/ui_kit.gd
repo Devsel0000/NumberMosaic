@@ -850,6 +850,34 @@ static func _pill_texture(color: Color, width: int, height: int) -> ImageTexture
 				image.set_pixel(x, y, Color(color.r, color.g, color.b, alpha))
 	return ImageTexture.create_from_image(image)
 
+# 입력창을 앱 팔레트에 맞춘다. 엔진 기본 테마는 어두운 회색 배경 + 각진 테두리라
+# 이 앱(크림/흰 카드 + 둥근 모서리)에서 혼자 튄다.
+#
+# ⚠️ customize.gd(스킨 이름 입력창)가 쓴다. bc08ede에서 _circle_texture를 걷어낼 때
+# 이 함수까지 같이 지워져서 customize.gd 전체가 파싱 오류로 로드되지 않았다.
+static func apply_line_edit_style(line_edit: LineEdit, colors: Dictionary) -> void:
+	line_edit.add_theme_color_override("font_color", colors.text_primary)
+	line_edit.add_theme_color_override("font_placeholder_color", colors.text_secondary)
+	line_edit.add_theme_color_override("caret_color", colors.accent)
+	line_edit.add_theme_color_override("selection_color", Color(colors.accent.r, colors.accent.g, colors.accent.b, 0.28))
+	line_edit.custom_minimum_size = Vector2(0, MIN_TOUCH)
+
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = colors.bg_base
+	normal.set_corner_radius_all(10)
+	normal.set_border_width_all(1)
+	normal.border_color = colors.grid_line
+	normal.content_margin_left = 12
+	normal.content_margin_right = 12
+	line_edit.add_theme_stylebox_override("normal", normal)
+	line_edit.add_theme_stylebox_override("read_only", normal)
+
+	# 포커스 상태는 테두리만 accent로 — 배경까지 바뀌면 입력 중에 글자가 튀어 보인다.
+	var focus := normal.duplicate() as StyleBoxFlat
+	focus.border_color = colors.accent
+	focus.set_border_width_all(2)
+	line_edit.add_theme_stylebox_override("focus", focus)
+
 static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_customize: Callable, on_shop: Callable, on_home: Callable, on_leaderboard: Callable, on_settings: Callable) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := panel_style(colors.bg_surface, 0)

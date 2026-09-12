@@ -44,11 +44,36 @@ func to_dict() -> Dictionary:
 		"memo_colors": memo_colors,
 	}
 
+# seed_value / memo_colors는 SaveManager의 필수 키가 아니다(둘 다 나중에 생긴 필드).
+#
+# ⚠️ memo_colors가 없는 옛 세이브를 예전엔 빈 배열로 올려서, 칸을 하나만 눌러도
+# set_cell_state()의 memo_colors[y][x]에서 범위 밖 접근으로 터졌다. 세이브를
+# 버리는 대신 "메모 없음"(-1) 격자로 채워서 진행 상황을 살린다 — 이미 메모한 칸은
+# 첫 번째 메모색으로 보인다(game.gd의 _refresh_cell이 -1을 0번 색으로 그린다).
 static func from_dict(data: Dictionary) -> PuzzleModel:
-	var model := PuzzleModel.new(data["size"], data["seed_value"], data.get("clue_reveal_ratio", 0.55))
+	var size: int = data["size"]
+	var model := PuzzleModel.new(size, data.get("seed_value", 0), data.get("clue_reveal_ratio", 0.55))
 	model.clues = data["clues"]
 	model.clues_shown = data["clues_shown"]
 	model.solution = data["solution"]
 	model.cell_states = data["cell_states"]
-	model.memo_colors = data.get("memo_colors", [])
+	var memo: Variant = data.get("memo_colors", [])
+	model.memo_colors = memo if _is_grid(memo, size) else _blank_memo_colors(size)
 	return model
+
+static func _is_grid(value: Variant, size: int) -> bool:
+	if typeof(value) != TYPE_ARRAY or (value as Array).size() != size:
+		return false
+	for row: Variant in value:
+		if typeof(row) != TYPE_ARRAY or (row as Array).size() != size:
+			return false
+	return true
+
+static func _blank_memo_colors(size: int) -> Array:
+	var colors := []
+	for _y in size:
+		var row := []
+		for _x in size:
+			row.append(-1)
+		colors.append(row)
+	return colors
