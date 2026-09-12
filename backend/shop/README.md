@@ -3,8 +3,8 @@
 **배포 상태**: Worker와 D1은 이미 배포·연동돼 있음(`https://mosaic-shop.chzzkdevsel.workers.dev`).
 무료 일일 보상(`/reward-token`, `/claim-reward`)과 잔액 조회(`/balance`,
 `/entitlements`)는 실제로 동작한다. 유료 결제(`/verify-purchase`)와 광고 보상
-(`/admob-ssv`)은 **Play Console/AdMob 계정이 없어서 아직 실사용 불가** — 아래
-"아직 안 된 것" 참고.
+(`/admob-ssv`)은 클라이언트 쪽 연동은 끝났고(2026-09-08 `IAPManager`/`AdManager`),
+**Play Console 결제 프로필·상품 등록과 실기 확인이 남았다** — 아래 "아직 안 된 것" 참고.
 
 세 가지 재화 출처:
 
@@ -23,24 +23,27 @@
    > `used_reward_tokens`에 지급 쓰기와 같은 D1 batch(트랜잭션)로 소비한다 —
    > 캡처한 토큰을 재사용해도 batch가 롤백되어 재지급되지 않는다.
    >
-   > 아직 **rate limit은 없다**(TODO). uid는 클라이언트가 정하는 값이라
-   > 마음대로 새로 만들 수 있지만, 잔액은 uid별로 분리돼 있어 다른 uid를
-   > 파밍해도 자기 잔액은 늘지 않는다.
+   > rate limit은 `59ed6bb`에서 붙었다(IP 기준, `wrangler.toml`의 `[[ratelimits]]`).
+   > uid는 클라이언트가 정하는 값이라 마음대로 새로 만들 수 있지만, 잔액은 uid별로
+   > 분리돼 있어 다른 uid를 파밍해도 자기 잔액은 늘지 않는다.
 3. **광고 시청 보상** — AdMob SSV(서버 사이드 검증) 콜백에서만 지급
    (`GET /admob-ssv`). Google이 서명하므로 위 두 가지보다 훨씬 안전함.
 
 ## 아직 안 된 것 (사람이 직접 해야 하는 부분)
 
-- **유료 결제**: ① Godot Android Export에 Play Billing 플러그인 설치
-  (`scripts/autoload/IAPManager.gd` — 지금은 항상 "이용 불가" 스텁)
-  ② Play Console에 앱 등록 + 상품 등록 — 아래 "Play Console 결제 상품" 참고
-  ③ 아래 "Google 서비스 계정 연결"
-- **광고 보상**: ① Android Export에 AdMob 플러그인 설치
-  (`scripts/autoload/AdManager.gd` — 마찬가지로 스텁) ② AdMob 계정 생성,
-  보상형 광고 단위 생성, SSV 콜백 URL을 `.../admob-ssv`로 등록,
-  `custom_data`에 `SettingsManager.uid`가 실리도록 설정 ③ **AdMob 콘솔의 SSV
-  테스트 기능으로 `handleAdmobSsv`(src/index.js) 서명 검증을 반드시 재검증**
-  — Google 공식 문서대로 작성했지만 실제 서명된 콜백으로 테스트해본 적은 없음.
+플러그인 설치와 클라이언트 코드는 2026-09-08에 끝났다(`IAPManager`/`AdManager`가
+더 이상 스텁이 아니다). 남은 건 전부 콘솔 작업과 실기 확인이다.
+
+- **유료 결제**: ① Play Console **결제 프로필** 등록(심사 며칠~몇 주)
+  ② 상품 5개 등록 — 아래 "Play Console 결제 상품" 참고
+  ③ 아래 "Google 서비스 계정 연결" ④ 릴리스 서명 AAB를 내부 테스트 트랙에 업로드
+  (트랙에 올린 빌드에서만 결제창이 뜬다).
+- **광고 보상**: ① AdMob SSV 콜백 URL이 `.../admob-ssv`로 등록돼 있는지 확인
+  ② ⚠️ `AdManager.TEST_DEVICE_IDS`에 개발 기기 등록 — 비워두고 자기 광고를 누르면
+  무효 트래픽으로 계정이 정지될 수 있다 ③ **실제 광고에서 온 콜백으로
+  `handleAdmobSsv`(src/index.js) 서명 검증을 확인** — AdMob 콘솔의 SSV 테스트로는
+  2026-08-29에 확인했지만, 실제 광고 요청으로는 아직이다(테스트 요청에는
+  `custom_data`가 실리지 않아 경로가 다르다).
 
 ## Play Console 결제 상품
 
@@ -72,24 +75,26 @@
   아니라 "살 때마다 만료 시점부터 30일 연장"이라(`handleVerifyPurchase` 참고)
   반복 구매가 가능해야 한다. 비소모성으로 두면 두 번째부터 못 산다.
 
-### ⚠️ 아직 코드에 없는 것: 구매 확인(acknowledge) / 소비(consume)
+### 구매 확인(acknowledge) / 소비(consume) — 클라이언트에서 처리한다
 
-Google Play는 **구매 후 3일 안에 acknowledge 하지 않으면 자동 환불**한다. 그리고
-소모성 상품은 consume 해야 다시 살 수 있다. 지금 서버는 검증만 하고
-acknowledge도 consume도 하지 않는다 — **이대로 출시하면 모든 결제가 3일 뒤
-환불되고, 픽팩은 한 번만 살 수 있다.**
+Google Play는 **구매 후 3일 안에 acknowledge 하지 않으면 자동 환불**하고, 소모성
+상품은 consume 해야 다시 살 수 있다. 서버(`/verify-purchase`)는 검증만 하고
+acknowledge/consume은 하지 않는다 — **2026-09-08부터 클라이언트
+(`scripts/autoload/IAPManager.gd`)가 `consume_purchase()`로 처리한다**(소비는 확인을
+겸한다). 다섯 상품 모두 소모성이라 전부 소비 대상이다.
 
-둘 중 하나로 처리한다:
+⚠️ **순서를 바꾸지 말 것.** 소비는 **서버 검증이 성공한 뒤에만** 한다.
 
-- **클라이언트에서**: Play Billing 라이브러리의 `consumeAsync()`를 호출한다.
-  소비는 확인을 겸하므로 이것만으로 둘 다 해결된다. 다섯 상품 모두 소모성이므로
-  전부 `consumeAsync()` 대상이다. 서버 검증(`/verify-purchase`)이 성공한
-  **뒤에** 소비해야 안전하다.
-- **서버에서**: `androidpublisher` API의
-  `purchases/products/{sku}/tokens/{token}:consume`을 `verifyWithGoogle` 성공
-  직후 호출한다. 서비스 계정에 권한이 필요하다.
+- 검증 **전에** 소비하면 → 서버엔 기록이 없는데 구매만 사라진다(돈 받고 안 준 것).
+- 검증 **후에도** 소비 안 하면 → 3일 뒤 자동 환불(지급한 재화만큼 손해).
+- 검증에 **실패하면 일부러 소비하지 않는다** — 다음 실행의 `query_purchases`가 다시
+  집어와 재검증한다. 서버는 같은 `purchase_token`을 `already_processed`로 처리하므로
+  중복 지급도 없다.
 
-어느 쪽이든 실제 결제 테스트 전에 반드시 붙여야 한다.
+서버에서 `androidpublisher`의 `...:consume`을 부르는 방식으로 바꾸려면 서비스 계정에
+권한을 더 줘야 하고, 클라이언트 쪽 처리와 **동시에 쓰면 안 된다**(이중 소비).
+
+**아직 실제 결제로 확인하지 않았다** — 라이선스 테스트 계정으로 한 번은 돌려볼 것.
 
 ### 테스트
 
@@ -110,8 +115,8 @@ npx wrangler secret put SHOP_HMAC_SECRET   # 일일 보상 토큰 서명용, 무
 npm run deploy
 ```
 
-`wrangler.toml`의 `PACKAGE_NAME`은 아직 `REPLACE_WITH_ANDROID_PACKAGE_NAME`
-그대로다 — 실제 Android 패키지명이 정해지면 채워넣고 재배포.
+`wrangler.toml`의 `PACKAGE_NAME`은 `com.devsel.dailymosaic`로 채워져 있다
+(`export_presets.cfg`와 같은 값이어야 한다 — 결제 검증이 이 값으로 패키지를 확인한다).
 
 ### Google 서비스 계정 연결 (유료 결제 검증에 필요)
 
@@ -306,9 +311,13 @@ npx wrangler d1 execute mosaic-shop --remote --command "UPDATE pix_balances SET 
 설계 전문은 [docs/account-plan.md](../../docs/account-plan.md). 여기는 서버가 실제로
 무엇을 하는지만 적는다.
 
-**아직 클라이언트가 없다.** PGS 플러그인·Gradle 빌드가 안 돼 있어서 A단계(서버)만
-만들어 뒀고, `PGS_OAUTH_CLIENT_ID` / `PGS_OAUTH_CLIENT_SECRET` 시크릿도 아직 비어
-있다. 그 상태에서 부르면 `503 account_linking_unconfigured`로 정직하게 거절한다.
+**클라이언트는 2026-09-08에 붙었다**(`scripts/autoload/AccountManager.gd` — 자동 로그인 →
+auth code → 양쪽 워커에 `POST /link-account`). 다만 **충돌 시 사용자가 고르는 화면이
+아직 없어서**, 계정에 이미 데이터가 있으면 `CONFLICT` 상태로 멈춘다(설계 8절 B-9).
+
+`PGS_OAUTH_CLIENT_ID` / `PGS_OAUTH_CLIENT_SECRET` 시크릿 중 하나라도 비어 있으면
+`503 account_linking_unconfigured`로 정직하게 거절한다. 들어가 있는지는
+`npx wrangler secret list`로 확인한다. **실기에서 실제로 연결해본 적은 아직 없다.**
 
 ### 왜 auth code인가
 

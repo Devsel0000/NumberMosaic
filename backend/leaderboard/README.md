@@ -234,9 +234,13 @@ Workers 요청 10만/일, D1 읽기 500만행/일·쓰기 10만행/일(플랜에
 설계 전문은 [docs/account-plan.md](../../docs/account-plan.md). 여기는 서버가 실제로
 무엇을 하는지만 적는다.
 
-**아직 클라이언트가 없다.** PGS 플러그인·Gradle 빌드가 안 돼 있어서 A단계(서버)만
-만들어 뒀고, `PGS_OAUTH_CLIENT_ID` / `PGS_OAUTH_CLIENT_SECRET` 시크릿도 아직 비어
-있다. 그 상태에서 부르면 `503 account_linking_unconfigured`로 정직하게 거절한다.
+**클라이언트는 2026-09-08에 붙었다**(`scripts/autoload/AccountManager.gd` — 자동 로그인 →
+auth code → 양쪽 워커에 `POST /link-account`). 다만 **충돌 시 사용자가 고르는 화면이
+아직 없어서**, 계정에 이미 데이터가 있으면 `CONFLICT` 상태로 멈춘다(설계 8절 B-9).
+
+`PGS_OAUTH_CLIENT_ID` / `PGS_OAUTH_CLIENT_SECRET` 시크릿 중 하나라도 비어 있으면
+`503 account_linking_unconfigured`로 정직하게 거절한다. 들어가 있는지는
+`npx wrangler secret list`로 확인한다. **실기에서 실제로 연결해본 적은 아직 없다.**
 
 ### 왜 auth code인가
 

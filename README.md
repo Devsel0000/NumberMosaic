@@ -14,9 +14,14 @@
 | 문서 | 다루는 것 |
 |---|---|
 | README.md (이 파일) | **지금 무엇이 동작하는가** — 현재 상태 |
-| [CHANGELOG.md](./CHANGELOG.md) | **무엇이 언제 왜 바뀌었는가** — 파일별 변경 이력 |
+| [CHANGELOG.md](./CHANGELOG.md) | **앞으로 무엇이 남았는가**(맨 앞 "남은 일" 절) + **무엇이 언제 왜 바뀌었는가** |
 | [CLAUDE.md](./CLAUDE.md) | 이 저장소에서 코드를 고칠 때의 규칙과 주의사항 |
-| [기획안.md](./기획안.md) | 원본 요구사항 |
+| [기획안.md](./기획안.md) | 2026-08-26 원본 요구사항 — **당시 기록이라 고치지 않는다**(현재 상태는 이 README) |
+| [docs/account-plan.md](./docs/account-plan.md) | 구글 계정 연결 설계와 구현 진행 상황 |
+| [docs/privacy-policy.md](./docs/privacy-policy.md) | 개인정보처리방침 **초안**(게시 전, 채워야 할 자리 있음) |
+| [backend/leaderboard/README.md](./backend/leaderboard/README.md) | 데일리 시드·순위 API, 부정 제출 방지, 신고 검수 절차 |
+| [backend/shop/README.md](./backend/shop/README.md) | 픽·결제·광고 보상 API, Play Console 상품 등록 절차 |
+| [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) | 서드파티 출처·라이선스 판단 근거(개발자용). 사용자에게 보여주는 고지는 앱 안 "오픈소스 라이선스" 화면 |
 
 ---
 
@@ -174,15 +179,18 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
 ### 9-1. 리더보드 백엔드 (`backend/leaderboard/`, `scripts/autoload/LeaderboardClient.gd`) — 배포 완료
 
 - Cloudflare Workers + D1로 구현·**배포 완료**(Q-01 잠정 결정을 실제로 구현,
-  `https://mosaic-leaderboard.chzzkdevsel.workers.dev`). 계정 시스템이 없어서
-  `SettingsManager.uid`(기기별 랜덤 ID)를 그대로 식별자로 쓴다.
-- 한 유저는 (데일리 퍼즐 날짜 × 난이도)당 최고기록 한 줄만 유지(upsert).
-- **부정 제출 방지**: 퍼즐 시작 시 서버가 `(uid, 날짜, 난이도)`를 서명한
-  "데일리 토큰"을 미리 발급하고(`GET /daily-token`), 제출 시(`POST /scores`)
-  그 토큰을 검증 — 서버를 안 거친 curl 조작만 막는 용도(완전한 방지는 계정
-  시스템 없이는 불가능, 근거는 `backend/leaderboard/README.md`). 닉네임은
-  예전엔 제출마다 무조건 덮어썼는데(닉네임 스푸핑 취약점), 지금은 점수가
-  실제로 개선될 때만 같이 갱신되도록 고침.
+  `https://mosaic-leaderboard.chzzkdevsel.workers.dev`). 식별자는 `SettingsManager.uid` —
+  구글 계정에 연결하기 전에는 기기별 랜덤 ID고, 연결하면 계정 id가 그 자리에 들어간다
+  (아래 9-3번).
+- 한 유저는 (데일리 퍼즐 날짜 × 난이도)당 **처음 성공한 한 줄만** 유지한다. 더 빠른
+  기록으로 갱신되지 않는다 — 같은 판을 연습한 뒤 다시 푸는 걸 막기 위함
+  (`backend/leaderboard/README.md`의 "데일리 재도전 정책").
+- **부정 제출 방지**: 퍼즐 시작 시 서버가 `(uid, 날짜, 난이도, 시드, nonce)`를 서명한
+  1회용 토큰을 시드와 함께 내려주고(`GET /daily`), 제출 시(`POST /scores`) 그 토큰을
+  점수 기록과 같은 트랜잭션에서 소비한다 — 서버를 안 거친 curl 조작과 토큰 재사용을
+  막는 용도(완전한 방지는 계정 시스템 없이는 불가능, 근거는
+  `backend/leaderboard/README.md`). 닉네임은 예전엔 제출마다 무조건 덮어썼는데
+  (닉네임 스푸핑 취약점), 지금은 그 날의 첫 기록을 세울 때 한 번만 저장된다.
 - **신고 기능**: 리더보드 각 순위 항목에 "신고" 버튼(`POST /report`) — 자동
   조치 없이 사람이 D1을 직접 조회해서 처리(README에 조회 쿼리 정리해둠). 조치한 uid는
   `nickname_locks`에 넣으면 이후 제출 닉네임이 서버에서 "(닉네임 변경됨)"으로 바뀐다.
@@ -230,11 +238,29 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
   같아서 그 버튼을 누를 때마다 전면광고가 먼저 뜨고 곧이어 보상형 광고가 뜬다
   (광고 2연속). 자세한 이유는 `AdManager.gd` 주석 참고.
 
+### 9-3. 구글 계정 연결 (`scripts/autoload/AccountManager.gd`) — 실기 미검증
+
+설계 전문은 [docs/account-plan.md](./docs/account-plan.md). 지금 코드에 있는 것만 적으면:
+
+- **신원이 두 겹이다.** `SettingsManager.device_uid`(기기별 랜덤)와 `account_id`
+  (연결된 구글 계정)를 따로 들고, `uid`는 **계산 속성**으로 "계정이 있으면 계정, 없으면
+  기기"를 돌려준다. 덕분에 서버를 부르는 20여 군데는 계정 유무를 신경 쓰지 않는다.
+- **로그인은 관문이 아니다.** 앱을 켜면 조용히 자동 로그인만 시도하고, 실패하거나
+  기기가 PGS를 지원하지 않으면 그냥 기기 uid로 계속 쓴다. 설정 화면에 상태와 수동
+  연결 버튼이 있고, 웹 클라이언트 ID가 없으면 "준비 중"으로 정직하게 끝낸다.
+- **서버는 클라이언트가 보낸 player ID를 믿지 않는다.** PGS가 준 auth code만 보내고
+  서버가 구글과 직접 교환해 확인한다. auth code는 1회용이라 워커마다 새로 받는다.
+- **두 워커가 모두 연결됐을 때만 계정 id로 갈아탄다.** 한쪽만 연결된 채 갈아타면
+  아직 연결 안 된 쪽에는 계정 id로 묻게 돼서, 동의한 적 없는 남의 잔액·기록이 화면에 뜬다.
+- **아직 안 되는 것**: 계정에 이미 데이터가 있을 때 어느 쪽으로 이어갈지 고르는
+  **충돌 선택 화면이 없어서** 그 경우 `CONFLICT` 상태로 멈춘다. 클라우드 세이브
+  (Snapshot), 연결 해제, 계정 삭제 요청 경로도 없다. **실기에서 로그인해본 적이 없다.**
+
 ### 10. 프로필 (`scripts/ui/main.gd`)
 
 메인 화면 헤더의 아바타를 누르면 화면 이동 없이 **모달**로 뜬다. 닉네임(그 자리에서
-바로 수정), 아바타 색(꾸미기에서 변경), UID(최초 1회 랜덤 생성 후 재사용 — 계정
-시스템이 없는 지금은 사실상 유일한 식별자), 통계 3종(총 클리어/연속 도전/베스트
+바로 수정), 아바타 색(꾸미기에서 변경), UID(눌러서 복사 — 서버에 있는 내 기록·재화를
+가리키는 값이라 문의·삭제 요청에 쓴다), 통계 3종(총 클리어/연속 도전/베스트
 기록)을 보여준다. "연속 도전"은 `StatsManager`가 마지막 플레이 날짜를 기준으로
 매일 갱신(하루라도 건너뛰면 리셋).
 
@@ -281,7 +307,10 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
 ```
 scenes/            SC-01~SC-08 화면 씬 (.tscn, 스크립트 하나만 붙은 빈 Control) + Shop/Customize
 scripts/autoload/  전역 싱글톤: GameManager, SettingsManager, SaveManager, StatsManager, MusicManager,
-                   SfxManager, LeaderboardClient, ShopClient, IAPManager, AdManager
+                   SfxManager, LeaderboardClient, ShopClient, IAPManager, AdManager, AccountManager
+                   ⚠️ project.godot의 등록 순서가 곧 초기화 순서다. IAPManager/AdManager는
+                   ShopClient 뒤, AccountManager는 GodotPlayGameServices 뒤여야 한다
+                   (_ready()에서 그 노드를 바로 쓴다). 앞으로 옮기지 말 것.
 scripts/puzzle/    퍼즐 데이터 모델·생성기·솔버 (PuzzleModel, PuzzleGenerator, PuzzleSolver)
 scripts/ui/        화면별 스크립트(코드로 UI 조립) + 공용 헬퍼(palette.gd, ui_kit.gd, customize_presets.gd)
 assets/fonts/      폰트 3종 — sans/serif는 Noto Sans·Serif KR 서브셋(한자 제외), handwriting은 KOTRA 손글씨체
@@ -289,12 +318,16 @@ assets/themes/     유료 테마 텍스처(나무/물/메탈, 1080x1920) + thumb
                    _source/는 가공 전 원본 사진이라 .gitignore
 assets/sounds/     배경음악 2곡(nocturne/moonlight.mp3, 14MB) + 효과음(sfx/), 전부 CC Public Domain
                    raw/는 가공 전 원본이라 .gitignore (THIRD_PARTY_NOTICES.md 참고)
+assets/legal/      앱 안 "오픈소스 라이선스" 화면이 읽는 고지 텍스트
+                   (.txt라 export_presets.cfg의 include_filter가 있어야 APK에 들어간다)
 docs/design/       Claude Design 목업 소스(.dc.html) — 화면 재작성 기준
-docs/              기획/설계 문서
+                   Customize/Shop은 현재 구조와 어긋나 있다(남은 일 F절)
+docs/              계정 설계(account-plan.md), 개인정보처리방침 초안, 가격표(pricing.xlsx)
 backend/leaderboard/  리더보드 API (Cloudflare Workers + D1) — 배포 절차는 해당 README
 backend/shop/          상점 결제 검증 API (Cloudflare Workers + D1) — 배포 절차는 해당 README
+tools/             Godot 헤드리스 검사·테스트(godot-check.sh). .gdignore로 내보내기에서 제외
 export_presets.cfg 안드로이드 빌드 정의(패키지명·권한·아키텍처). 키스토어 비밀번호는 넣지 말 것
-CHANGELOG.md       변경 이력 + 남은 일 목록
+CHANGELOG.md       남은 일 + 변경 이력
 CLAUDE.md          이 저장소에서 코드를 고칠 때의 규칙
 ```
 
@@ -333,17 +366,26 @@ CLAUDE.md          이 저장소에서 코드를 고칠 때의 규칙
 
 ## 다음 작업
 
-**할 일 목록은 [CHANGELOG.md](./CHANGELOG.md)의 "남은 일" 절 하나로 모았습니다.**
+**할 일 목록은 [CHANGELOG.md](./CHANGELOG.md) 맨 앞의 "남은 일" 절 하나뿐입니다.**
 심각도순(A 출시 차단 → B 확인된 버그 → C 실기 검증 → D 외부 계정 → E 미완성 기능 →
 F 기술 부채 → G 저장소 관리)으로 나뉘어 있고, 각 항목에 파일·줄 번호와 판단 근거가
 붙어 있습니다.
 
-예전엔 이 자리에도 같은 목록이 있었는데, 양쪽이 서로 어긋난 채로 남아 있었습니다
-(이미 끝난 튜토리얼·진동이 계속 "보류"로 적혀 있는 식). [CLAUDE.md](./CLAUDE.md)의
-문서 역할 분리 — README는 "지금 무엇이 동작하는가", CHANGELOG는 "무엇이 언제 왜
-바뀌었는가와 앞으로 무엇이 남았는가" — 에 맞춰 한쪽으로 합쳤습니다.
+예전엔 이 자리에도 같은 목록이 있다가 양쪽이 어긋난 채 남았습니다.
 **여기에 할 일을 다시 적지 마세요.**
 
-## 열기
+## 열기 / 검사
 
 Godot 4.6.1 에디터에서 이 폴더(`project.godot`)를 프로젝트로 임포트합니다.
+
+스크립트를 고친 뒤에는 에디터 없이도 확인할 수 있습니다:
+
+```bash
+bash tools/godot-check.sh
+```
+
+전 스크립트 컴파일 + 퍼즐 생성/세이브 복구 테스트 + 백그라운드 생성 테스트를
+헤드리스로 돌립니다. ⚠️ **저장소에 대고 Godot을 직접 실행하지 마세요** — 설치된
+Godot이 4.6.1이 아니면 `project.godot`의 `config/features`가 그 버전으로 다시 써집니다.
+이 스크립트는 임시 복사본에서 돌기 때문에 저장소를 건드리지 않습니다.
+데스크톱 헤드리스까지라 터치·안드로이드 플러그인·실기 레이아웃은 검증하지 못합니다.
