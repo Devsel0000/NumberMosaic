@@ -1,7 +1,8 @@
 # 리더보드 백엔드 (Cloudflare Workers + D1)
 
-데일리 퍼즐의 **시드를 발급**하고 완료 기록을 제출/조회하는 API. 계정 시스템이
-없으므로 `SettingsManager.uid`(기기별 랜덤 생성 ID)를 그대로 식별자로 쓴다. 서버는
+데일리 퍼즐의 **시드를 발급**하고 완료 기록을 제출/조회하는 API + 개인 기록 저장소.
+식별자는 `SettingsManager.uid`(기기별 랜덤 ID, 구글 계정에 연결하면 계정 id)이고, uid를
+받는 요청은 그 uid의 인증 키가 있어야 한다(아래 "요청 인증"). 서버는
 상식적인 범위 검증 + 1회용 서명 토큰 검증만 하고(아래 "부정 제출 방지" 참고),
 완전한 부정 제출 방지는 하지 않는다(계정 시스템이 생기기 전까진 구조적으로 불가능).
 
@@ -20,6 +21,7 @@ npx wrangler d1 create mosaic-leaderboard
 ```bash
 npm run db:init             # schema.sql 적용
 npx wrangler secret put LEADERBOARD_HMAC_SECRET   # 아래 무작위 값 아무거나 붙여넣기
+npx wrangler secret put AUTH_HMAC_SECRET          # 요청 인증 키용 — 상점 워커와 **같은 값**
 npm run deploy               # Worker 배포 → https://mosaic-leaderboard.<계정서브도메인>.workers.dev
 ```
 
@@ -39,6 +41,20 @@ npm run dev
 `wrangler dev`는 로컬 SQLite로 D1을 에뮬레이트한다(`--remote` 없이 실행 시).
 `scripts/autoload/LeaderboardClient.gd`의 `BASE_URL`을 `http://127.0.0.1:8787`로
 잠깐 바꿔서 에디터에서 테스트 가능.
+
+## 요청 인증 (2026-09-14)
+
+`GET /daily` · `POST /scores` · `POST /report`(신고자) · `GET/POST /stats` ·
+`POST /link-account`(기기 uid)는 `Authorization: Bearer <그 uid의 인증 키>`가 있어야 한다.
+키는 **상점 워커의 `POST /register`**(기기)나 `/link-account` 성공 응답(계정)으로 받는다.
+두 워커가 같은 `AUTH_HMAC_SECRET`으로 키를 만들기 때문에 상점에서 받은 키가 여기서도
+통한다 — 규칙·배포 순서·주의사항 전문은 [상점 README "요청 인증"](../shop/README.md).
+
+`GET /scores`만 키 없이도 된다(순위는 공개 정보). 키가 맞을 때만 `me`와 `is_me`가 채워진다.
+
+⚠️ **순위 응답에 uid를 싣지 않는다.** 항목마다 `entry_id` = `HMAC(LEADERBOARD_HMAC_SECRET,
+"entry:v1:<날짜>:<uid>")` 앞 22자를 준다. 날짜마다 달라서 여러 날을 모아도 같은 사람인지
+알 수 없다. 신고는 이 값으로 받고 서버가 원래 uid를 찾는다. **uid를 다시 싣지 말 것.**
 
 ## 데일리 시드 (서버가 정한다)
 
@@ -100,8 +116,8 @@ nonce 덕분에 네트워크에서 토큰을 캡처해 재사용하는 리플레
 즉 "완전 차단"이 아니라 "장벽을 올리는" 용도다 — 진짜 방지는 계정 시스템 +
 서버 측 풀이 검증이 있어야 가능하다.
 
-또한 예전엔 제출할 때마다 닉네임을 무조건 덮어써서, 남의 `uid`(리더보드 응답에 그대로
-노출됨)만 알면 그 사람보다 빠른 시간을 만들 필요도 없이 이름만 바꿔치기할 수 있었다
+또한 예전엔 제출할 때마다 닉네임을 무조건 덮어써서, 남의 `uid`(당시엔 리더보드 응답에
+그대로 노출됐다 — 지금은 싣지 않고 제출에 인증 키도 필요하다)만 알면 그 사람보다 빠른 시간을 만들 필요도 없이 이름만 바꿔치기할 수 있었다
 (닉네임 스푸핑). 지금은 **그 날의 첫 기록을 세울 때 딱 한 번만** 닉네임이 저장되고,
 이후 제출은 스코어와 마찬가지로 무시되므로 닉네임도 바뀌지 않는다.
 
@@ -114,8 +130,8 @@ Cloudflare Workers Rate Limiting API 바인딩(`wrangler.toml`의 `[[ratelimits]
 
 | 바인딩 | 한도 | 적용 라우트 |
 |---|---|---|
-| `RATE_LIMITER_STRICT` | IP당 10회/60초 | `POST /scores`, `POST /report` |
-| `RATE_LIMITER_LENIENT` | IP당 30회/60초 | `GET /daily`, `GET /scores` |
+| `RATE_LIMITER_STRICT` | IP당 10회/60초 | `POST /scores`, `POST /report`, `POST /stats`, `POST /link-account` |
+| `RATE_LIMITER_LENIENT` | IP당 30회/60초 | `GET /daily`, `GET /scores`, `GET /stats` |
 
 한도를 넘으면 `429 {"error":"rate_limited"}`. 바인딩이 없는 환경(예: 이 기능을
 지원 안 하는 구버전 wrangler)에서는 조용히 통과시킨다 — 한도 체크는 가용성을
@@ -130,6 +146,10 @@ IP 기반이라 CGNAT(여러 사용자가 같은 공인 IP를 공유하는 환�
 
 불쾌한 닉네임은 자동 필터링하지 않는다 — `POST /report`로 신고만 `reports` 테이블에
 쌓이고, 실제 조치(닉네임 초기화 등)는 사람이 직접 확인해서 처리한다.
+
+앱은 다른 사람의 uid를 모른다(순위 응답에 없음). 신고는 `entry_id`로 오고 **서버가 그
+날짜의 점수에서 원래 uid를 찾아 `target_uid`에 그대로 기록한다** — 그래서 아래 조치
+쿼리는 예전과 똑같이 uid 단위로 쓴다(소유자 결정 2026-09-14: uid는 올리되 앱엔 안 보인다).
 
 ```bash
 # 처리 안 된 신고 확인
@@ -187,7 +207,7 @@ npx wrangler d1 execute mosaic-leaderboard --remote \
 
 ## API
 
-### `GET /daily?uid=...&date=YYYYMMDD`
+### `GET /daily?uid=...&date=YYYYMMDD` (인증 키 필요)
 
 `date`를 생략하면 서버 UTC 기준 오늘. 오늘 ±1일 밖의 날짜는 `400 invalid_date`.
 
@@ -202,7 +222,7 @@ npx wrangler d1 execute mosaic-leaderboard --remote \
 }
 ```
 
-### `POST /scores`
+### `POST /scores` (인증 키 필요)
 
 ```json
 {
@@ -228,23 +248,43 @@ npx wrangler d1 execute mosaic-leaderboard --remote \
   "date": "20260828",
   "difficulty": 1,
   "entries": [
-    { "rank": 1, "uid": "...", "nickname": "...", "elapsed_seconds": 123.4, "mistake_count": 0 }
+    { "rank": 1, "entry_id": "Gp6FMOQtL9tvGonw_dfLpN", "is_me": false, "nickname": "...", "elapsed_seconds": 123.4, "mistake_count": 0 }
   ],
   "me": { "rank": 57, "elapsed_seconds": 245.3, "mistake_count": 1, "in_top": false }
 }
 ```
 
-`uid`를 안 넘기면 `me`는 `null`. `date`를 생략하면 서버 UTC 기준 오늘 날짜.
+`uid`를 안 넘기거나 **그 uid의 인증 키가 없으면** `me`는 `null`이고 `is_me`는 전부 `false`
+(거절하지는 않는다). `date`를 생략하면 서버 UTC 기준 오늘 날짜.
 난이도는 날짜에서 유도하므로 따로 넘기지 않는다(응답에는 들어있다).
 
 ### `POST /report`
 
 ```json
-{ "reporter_uid": "1234-5678", "target_uid": "9999-0000", "puzzle_date": "20260903", "reason": "선택 사항" }
+{ "reporter_uid": "1234-5678", "entry_id": "GET /scores의 entry_id", "puzzle_date": "20260903", "reason": "선택 사항" }
 ```
 
-토큰 불필요 — 신고는 남에게 손해를 끼치는 액션이 아니라 제보라서 누구나 보낼 수 있다.
+제출 토큰은 필요 없지만 **신고자 uid의 인증 키는 필요하다**(남의 이름으로 신고를 쌓지
+못하게). 서버가 그 날짜의 점수에서 `entry_id`의 주인을 찾아 `target_uid`로 기록한다.
+못 찾으면 `404 entry_not_found`(8일이 지나 점수가 지워진 날짜 포함), 자기 자신이면
+`400 cannot_report_self`.
 같은 `(reporter_uid, target_uid, puzzle_date)` 조합은 한 줄만 쌓인다(연타 방지).
+
+### `GET /stats?uid=...` · `POST /stats` (인증 키 필요) — 개인 기록
+
+```json
+{ "uid": "…",
+  "stats": {
+    "entries": { "1_0": { "completions": 3, "best_seconds": 150.0, "total_seconds": 900.0 } },
+    "streak": { "current": 5, "last_play_date": "20260912" } } }
+```
+
+- `entries`의 키는 `난이도_모드`(난이도 0~3, 모드 0=일반/1=도전). 최고 기록이 없으면 `-1`.
+- `GET`은 `{ uid, stats }`(없으면 `stats: null`). `POST`는 받은 값을 **저장된 값과 합쳐서**
+  저장하고 `{ ok: true, stats: 합친 결과 }`를 돌려준다. 합치는 규칙은 `src/index.js`의
+  `mergeStats` 주석 — 클라이언트 `StatsManager.merge()`와 **같아야 한다.**
+- JSON 4KB 넘으면 `413 too_large`, 모양이 틀리면 `400 invalid_stats`.
+- 표는 `player_stats`(uid당 한 줄). 보관 기간 정리 대상이 아니고, 계정 입양 때 같이 옮긴다.
 
 ## 무료 플랜 한도
 
@@ -258,8 +298,8 @@ Workers 요청 10만/일, D1 읽기 500만행/일·쓰기 10만행/일(플랜에
 무엇을 하는지만 적는다.
 
 **클라이언트는 2026-09-08에 붙었다**(`scripts/autoload/AccountManager.gd` — 자동 로그인 →
-auth code → 양쪽 워커에 `POST /link-account`). 다만 **충돌 시 사용자가 고르는 화면이
-아직 없어서**, 계정에 이미 데이터가 있으면 `CONFLICT` 상태로 멈춘다(설계 8절 B-9).
+auth code → 양쪽 워커에 `POST /link-account`). 계정에 이미 데이터가 있으면 설정 화면의
+충돌 카드에서 사용자가 고른다(2026-09-14).
 
 `PGS_OAUTH_CLIENT_ID` / `PGS_OAUTH_CLIENT_SECRET` 시크릿 중 하나라도 비어 있으면
 `503 account_linking_unconfigured`로 정직하게 거절한다. 들어가 있는지는
@@ -284,6 +324,9 @@ player ID만 신뢰한다:
 ```json
 { "device_uid": "…", "auth_code": "…", "choice": "account" }
 ```
+
+**기기 uid의 인증 키**(`Authorization: Bearer`)가 필요하다 — 없으면 `401`. `status:"linked"`
+응답에는 **계정 id의 인증 키 `auth_token`**이 같이 온다.
 
 `choice`는 선택. 응답은 세 가지다:
 
@@ -310,6 +353,7 @@ shop / leaderboard는 별개 D1이라 **교차 트랜잭션이 안 된다.** 그
 
 - 충돌 요약도 각자 자기 것만 돌려준다 — shop은 `{pix, owned_items}`,
   leaderboard는 `{clears, best_seconds}`. **충돌 화면은 두 응답을 합쳐서 보여준다.**
+  leaderboard 요약은 `player_stats`(총 클리어·최고 기록)를 먼저 보고, 없으면 최근 8일 점수로 센다.
 - 한쪽이 `adopted`이고 다른 쪽이 `discarded`인 상태가 정상적으로 존재할 수 있다.
   그래도 아무것도 잃지 않는다 — 입양은 그 DB의 계정 쪽이 비었을 때만 하기 때문이다.
 - **auth code는 1회용이라 워커마다 새 코드가 필요하다.** 충돌 화면에서 사용자가

@@ -1,0 +1,89 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap">
+  <style>
+    body { margin: 0; font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; background: #F7F3EC; }
+    a { color: #CC6B49; } a:hover { color: #A9553A; }
+  </style>
+</helmet>
+<div style="width: 384px; height: 683px; background: #F7F3EC; box-sizing: border-box; padding: 32px 20px 20px; display: flex; flex-direction: column; gap: 18px;">
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 4px;">
+    <span style="font-size: 12px; color: #5C574A;">보통 12×12 도전 · 06:31</span>
+    <span style="font-size: 26px; font-weight: 700; color: #2B2A28;">실수 5번째에서 멈췄어요</span>
+  </div>
+
+  <div style="background: #FFFFFF; border-radius: 22px; padding: 14px; display: flex; justify-content: center; align-self: center;">
+    <div style="display: grid; grid-template-columns: repeat(12, 16px); gap: 2px;">
+      <sc-for list="{{cells}}" as="cell" hint-placeholder-count="144">
+        <div style="{{cell.style}}"></div>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; gap: 8px;">
+    <div style="display: flex; justify-content: space-between; font-size: 13px;">
+      <span style="color: #5C574A;">확정한 칸</span>
+      <span style="color: #2B2A28;">{{doneCount}} / 144</span>
+    </div>
+    <div style="height: 8px; border-radius: 999px; background: #E4DECE;">
+      <div style="width: {{donePercent}}; height: 8px; border-radius: 999px; background: #2B2A28;"></div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: #5C574A;">
+      <span style="width: 10px; height: 10px; border-radius: 3px; background: #C94F4F; display: inline-block;"></span>
+      <span>틀렸던 칸</span>
+    </div>
+  </div>
+
+  <div style="flex-grow: 1;"></div>
+
+  <div style="display: flex; flex-direction: column; gap: 8px;">
+    <div style="height: 48px; border-radius: 999px; background: {{accent}}; color: #F7F3EC; font-size: 15px; font-weight: 500; display: flex; align-items: center; justify-content: center;">광고 보고 이어하기 · 실수 3/5</div>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
+      <div style="height: 44px; border-radius: 999px; background: #FFFFFF; border: 1px solid #E4DECE; color: #2B2A28; font-size: 14px; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">포기하기</div>
+      <div style="height: 44px; border-radius: 999px; background: #FFFFFF; border: 1px solid #E4DECE; color: #2B2A28; font-size: 14px; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">재시도</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script data-dc-script data-props='{"accent":{"editor":"color","default":"#CC6B49","options":["#CC6B49","#3F6D63","#4A4E69"]},"$preview":{"width":384,"height":683}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#CC6B49';
+    let s = 6031;
+    const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 1000) / 1000; };
+    const base = 'width: 16px; height: 16px; border-radius: 3px;';
+    const cells = [];
+    let done = 0;
+    let mistakes = 0;
+    for (let i = 0; i < 144; i++) {
+      const row = Math.floor(i / 12);
+      const v = rnd();
+      // 위쪽은 많이 풀었고 아래로 갈수록 덜 푼 판처럼 보이게.
+      const progress = row < 5 ? 0.85 : row < 8 ? 0.45 : 0.12;
+      let style;
+      if (v < progress) {
+        done++;
+        if (mistakes < 5 && rnd() < 0.05) {
+          mistakes++;
+          style = base + ' background: #C94F4F;';
+        } else {
+          style = base + (rnd() < 0.5 ? ' background: #2B2A28;' : ' background: #FFFFFF; box-shadow: inset 0 0 0 1px #E4DECE;');
+        }
+      } else {
+        style = base + ' background: #EAE3D3;';
+      }
+      cells.push({ style });
+    }
+    return { accent, cells, doneCount: done, donePercent: Math.round((done / 144) * 100) + '%' };
+  }
+}
+</script>
+</body>
+</html>

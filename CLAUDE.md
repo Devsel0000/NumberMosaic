@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-데일리모자이크 (Godot 4.6.1 / GDScript / Android).
+데일리모자이크 (Godot 4.7.2 / GDScript / Android).
 
 | 찾는 것 | 문서 |
 |---|---|
@@ -80,8 +80,8 @@
   컴파일 + 퍼즐 생성/모델 테스트 + 백그라운드 생성 테스트를 헤드리스로 실행한다.
   Godot 콘솔 실행 파일은 winget 설치 경로에서 찾고, 없으면 `GODOT=경로`로 지정한다.
   - ⚠️ **저장소에 대고 Godot을 직접 실행하지 말 것.** 설치된 Godot이 프로젝트 버전
-    (4.6.1)과 다르면(예: 4.7.2) `project.godot`의 `config/features`가 그 버전으로 다시
-    써진다. 스크립트는 항상 임시 복사본에서 돈다.
+    (4.7.2)과 다르면 `project.godot`의 `config/features`가 그 버전으로 다시 써지고
+    `.godot/` 캐시가 생긴다. 스크립트는 항상 임시 복사본에서 돈다.
   - 검사 스크립트는 `tools/godot_check/`에 있고 `tools/.gdignore` 덕분에 내보내기에
     들어가지 않는다. `-s`로 도는 스크립트 안에서는 오토로드 이름(`GameManager` 등)을
     직접 쓸 수 없다(오토로드보다 먼저 컴파일된다) — 오토로드가 필요하면 씬으로 돌린다.

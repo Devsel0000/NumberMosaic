@@ -32,6 +32,8 @@ var _colors: Dictionary
 var _account_slot: VBoxContainer
 # 도전 모드 토글. 확인창을 취소하면 눌린 모양을 원래대로 되돌려야 해서 들고 있는다.
 var _challenge_toggle: Button
+# 알림 토글. 권한을 거절하면 꺼진 모양으로 되돌려야 해서 들고 있는다.
+var _notifications_toggle: Button
 
 func _ready() -> void:
 	_colors = Palette.current()
@@ -39,6 +41,8 @@ func _ready() -> void:
 	if not AccountManager.state_changed.is_connected(_refresh_account_row):
 		AccountManager.state_changed.connect(_refresh_account_row)
 	_refresh_account_row()
+	if not NotificationManager.permission_denied.is_connected(_on_notification_permission_denied):
+		NotificationManager.permission_denied.connect(_on_notification_permission_denied)
 
 func _build_shell() -> void:
 	anchor_right = 1.0
@@ -141,16 +145,19 @@ func _build_audio_section() -> VBoxContainer:
 		SettingsManager.vibration_enabled,
 		_on_vibration_toggled
 	))
-	# 알림은 아직 실제로 보내지 않는다(푸시 인프라·안드로이드 권한 요청 미구현).
-	# 설명에서 그 사실을 분명히 밝힌다 — 되는 척하지 않는다는 이 프로젝트 기조대로,
-	# "받겠다"가 아니라 "준비되면 쓰겠다"로 적는다. 실제 발송이 붙으면 이 문구만
-	# 바꾸면 된다.
-	vbox.add_child(_build_toggle_row(
-		"알림 받기",
-		"데일리 퍼즐 알림 기능은 아직 준비 중이에요. 미리 켜두면 준비되는 대로 받아볼 수 있어요.",
-		SettingsManager.notifications_enabled,
-		_on_notifications_toggled
-	))
+	# 하루 한 번 기기 안에서 예약하는 알림(NotificationManager). 알림을 보낼 수 없는 기기
+	# (데스크톱 등)에서는 켤 수 있는 척하지 않고 사실대로 적는다.
+	if NotificationManager.is_available():
+		var notifications_row := _build_toggle_row(
+			"알림 받기",
+			"매일 오전 %d시에 오늘의 데일리 퍼즐이 열렸다고 알려드려요." % NotificationManager.NOTIFY_HOUR,
+			SettingsManager.notifications_enabled,
+			_on_notifications_toggled
+		)
+		_notifications_toggle = notifications_row.get_meta("toggle")
+		vbox.add_child(notifications_row)
+	else:
+		vbox.add_child(_build_static_row("알림 받기", "이 기기에서는 알림을 보낼 수 없어요."))
 	return vbox
 
 func _format_percent(value: float) -> String:
@@ -347,13 +354,13 @@ func _build_conflict_table(device: Dictionary, account: Dictionary) -> GridConta
 		header.custom_minimum_size = Vector2(72, 0)
 		grid.add_child(header)
 
-	# 데일리 기록은 서버가 최근 8일치만 보관한다(backend/leaderboard의 보관 기간 정리).
-	# "전체 클리어 수"처럼 보이지 않게 "최근"을 붙인다.
+	# 클리어 수·최고 기록은 서버의 개인 기록(player_stats)에서 센다 — 전체 기간이다.
+	# 개인 기록이 아직 한 번도 안 올라간 신원만 점수 표(8일 보관)로 대신 센다.
 	var rows := [
 		["픽", "pix", "pix"],
 		["보유 아이템", "owned_items", "count"],
-		["최근 데일리 완료", "clears", "count"],
-		["최근 최고 기록", "best_seconds", "seconds"],
+		["총 클리어", "clears", "count"],
+		["최고 기록", "best_seconds", "seconds"],
 	]
 	for row: Array in rows:
 		var name_label := UIKit.styled_label(String(row[0]), _colors.text_secondary, 11)
@@ -526,6 +533,8 @@ func _confirm_twice(message_1: String, message_2: String) -> bool:
 func _exit_tree() -> void:
 	if AccountManager.state_changed.is_connected(_refresh_account_row):
 		AccountManager.state_changed.disconnect(_refresh_account_row)
+	if NotificationManager.permission_denied.is_connected(_on_notification_permission_denied):
+		NotificationManager.permission_denied.disconnect(_on_notification_permission_denied)
 	SettingsManager.flush_pending_save()
 
 func _on_account_link_pressed() -> void:
@@ -576,6 +585,13 @@ func _on_vibration_toggled(pressed: bool) -> void:
 func _on_notifications_toggled(pressed: bool) -> void:
 	SettingsManager.notifications_enabled = pressed
 	SettingsManager.save_settings()
+	NotificationManager.set_enabled(pressed)
+
+# 알림 권한을 거절했다. NotificationManager가 설정값은 이미 껐으니 토글 모양만 맞춘다.
+func _on_notification_permission_denied() -> void:
+	if _notifications_toggle != null:
+		_notifications_toggle.set_pressed_no_signal(false)
+		_style_toggle_button(_notifications_toggle, false)
 
 func _on_challenge_toggle_pressed(button_pressed: bool) -> void:
 	if button_pressed != SettingsManager.challenge_mode_default and SaveManager.has_saved_game():

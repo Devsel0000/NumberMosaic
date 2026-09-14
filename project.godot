@@ -18,7 +18,7 @@ config/name="데일리모자이크"
 config/description="무한 생성 모자이크 퍼즐 게임 (Simon Tatham's Portable Puzzle Collection의 Mosaic 규칙 기반, MIT License)"
 run/main_scene="res://scenes/Splash.tscn"
 config/quit_on_go_back=false
-config/features=PackedStringArray("4.6", "Mobile")
+config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
 
 [autoload]
@@ -35,6 +35,7 @@ IAPManager="*res://scripts/autoload/IAPManager.gd"
 AdManager="*res://scripts/autoload/AdManager.gd"
 GodotPlayGameServices="*uid://ditroi3pt3nvc"
 AccountManager="*res://scripts/autoload/AccountManager.gd"
+NotificationManager="*res://scripts/autoload/NotificationManager.gd"
 
 [display]
 
@@ -49,7 +50,7 @@ window/handheld/orientation=1
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/GodotGooglePlayBilling/plugin.cfg", "res://addons/GodotPlayGameServices/plugin.cfg", "res://addons/admob/plugin.cfg")
+enabled=PackedStringArray("res://addons/GodotGooglePlayBilling/plugin.cfg", "res://addons/GodotPlayGameServices/plugin.cfg", "res://addons/admob/plugin.cfg", "res://addons/NotificationSchedulerPlugin/plugin.cfg")
 
 [internationalization]
 

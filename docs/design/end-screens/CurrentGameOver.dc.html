@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap">
+  <style>
+    body { margin: 0; font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; background: #F7F3EC; }
+    a { color: #CC6B49; } a:hover { color: #A9553A; }
+  </style>
+</helmet>
+<div style="width: 384px; height: 683px; background: #F7F3EC; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">
+  <div style="width: 280px; background: #FFFFFF; border-radius: 22px; padding: 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px;">
+    <div style="font-size: 24px; font-weight: 500; color: #C94F4F; text-align: center; line-height: 1.3;">게임 오버</div>
+    <div style="font-size: 13px; color: #5C574A; text-align: center;">실수를 5회 넘었어요</div>
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 20px;">
+      <span style="font-size: 13px; color: #5C574A;">난이도</span>
+      <span style="font-size: 15px; color: #2B2A28;">보통 · 12x12</span>
+    </div>
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 20px;">
+      <span style="font-size: 13px; color: #5C574A;">진행 시간</span>
+      <span style="font-size: 15px; color: #2B2A28;">06:31</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px;">
+      <div style="height: 48px; border-radius: 999px; background: #CC6B49; color: #F7F3EC; font-size: 15px; display: flex; align-items: center; justify-content: center;">광고 보고 이어하기</div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;">
+        <div style="height: 44px; border-radius: 999px; background: #F7F3EC; border: 1px solid #E4DECE; color: #2B2A28; font-size: 14px; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">포기하기</div>
+        <div style="height: 44px; border-radius: 999px; background: #F7F3EC; border: 1px solid #E4DECE; color: #2B2A28; font-size: 14px; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">재시도</div>
+      </div>
+    </div>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>

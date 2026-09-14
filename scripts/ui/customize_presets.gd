@@ -50,7 +50,7 @@ const FILL_COLORS := [
 	{"id": "basic_black", "name": "베이직 블랙", "color": "#2B2A28"},
 	{"id": "deep_teal", "name": "딥 틸", "color": "#3F6D63"},
 	{"id": "brick_red", "name": "브릭 레드", "color": "#8B3A3A"},
-	{"id": "terracotta", "name": "테라코타", "color": "#CC6B49"},
+	{"id": "terracotta", "name": "테라코타", "color": "#B05537"},
 	{"id": "slate_navy", "name": "슬레이트 네이비", "color": "#4A4E69"},
 	{"id": "color_fill_forest", "name": "포레스트", "color": "#2D4A35", "price": 80},
 	{"id": "color_fill_burgundy", "name": "버건디", "color": "#5C2A3A", "price": 80},
@@ -139,7 +139,7 @@ const THEMES := [
 # 이미지를 올리고 받을 필요가 없다(사용자 업로드 콘텐츠 검수 부담도 없음).
 const AVATAR_COLORS := [
 	{"id": "sand", "name": "샌드", "color": "#EAE3D3", "font": "#2B2A28"},
-	{"id": "terracotta", "name": "테라코타", "color": "#CC6B49", "font": "#FAFAF8"},
+	{"id": "terracotta", "name": "테라코타", "color": "#B05537", "font": "#FAFAF8"},
 	{"id": "sage", "name": "세이지", "color": "#9AA88F", "font": "#2B2A28"},
 	{"id": "sky", "name": "스카이", "color": "#7FA8C9", "font": "#FAFAF8"},
 	{"id": "plum", "name": "플럼", "color": "#8E6B8E", "font": "#FAFAF8"},

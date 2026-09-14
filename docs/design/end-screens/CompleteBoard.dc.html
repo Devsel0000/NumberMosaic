@@ -1,0 +1,71 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap">
+  <style>
+    body { margin: 0; font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; background: #F7F3EC; }
+    a { color: #CC6B49; } a:hover { color: #A9553A; }
+  </style>
+</helmet>
+<div style="width: 384px; height: 683px; background: #F7F3EC; box-sizing: border-box; padding: 32px 20px 20px; display: flex; flex-direction: column; gap: 18px;">
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 4px;">
+    <span style="font-size: 12px; color: #5C574A; letter-spacing: 0.02em;">9월 14일 데일리 · 보통 12×12</span>
+    <span style="font-size: 26px; font-weight: 700; color: #2B2A28;">완성했어요</span>
+  </div>
+
+  <div style="background: #FFFFFF; border-radius: 22px; padding: 14px; display: flex; justify-content: center; align-self: center;">
+    <div style="display: grid; grid-template-columns: repeat(12, 16px); gap: 2px;">
+      <sc-for list="{{cells}}" as="cell" hint-placeholder-count="144">
+        <div style="{{cell.style}}"></div>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="display: flex; flex-direction: column; align-items: center; gap: 0px;">
+    <span style="font-size: 44px; font-weight: 700; color: #2B2A28; line-height: 1.1; font-variant-numeric: tabular-nums;">04:12</span>
+    <span style="font-size: 12px; color: #5C574A;">완료 시간</span>
+  </div>
+
+  <div style="display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
+    <span style="background: #FFFFFF; border: 1px solid #E4DECE; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: #2B2A28;">실수 1회</span>
+    <span style="background: #FFFFFF; border: 1px solid #E4DECE; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: #2B2A28;">최고 03:48</span>
+    <span style="background: #FFFFFF; border: 1px solid #E4DECE; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: #2B2A28;">연속 5일</span>
+    <span style="background: {{accent}}; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: #F7F3EC;">픽 +10</span>
+  </div>
+
+  <div style="flex-grow: 1;"></div>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;">
+    <div style="height: 48px; border-radius: 999px; background: #FFFFFF; border: 1px solid #E4DECE; color: #2B2A28; font-size: 15px; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">순위 보기</div>
+    <div style="height: 48px; border-radius: 999px; background: {{accent}}; color: #F7F3EC; font-size: 15px; font-weight: 500; display: flex; align-items: center; justify-content: center;">메인으로</div>
+  </div>
+</div>
+</x-dc>
+<script data-dc-script data-props='{"accent":{"editor":"color","default":"#CC6B49","options":["#CC6B49","#3F6D63","#4A4E69"]},"$preview":{"width":384,"height":683}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#CC6B49';
+    // 실제 판처럼 50/50 무작위 채우기(이 게임의 판은 그림이 아니라 무작위 무늬다).
+    let s = 20260914;
+    const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 1000) / 1000; };
+    const cells = [];
+    for (let i = 0; i < 144; i++) {
+      const filled = rnd() < 0.5;
+      cells.push({
+        style: filled
+          ? 'width: 16px; height: 16px; border-radius: 3px; background: #2B2A28;'
+          : 'width: 16px; height: 16px; border-radius: 3px; background: #FFFFFF; box-shadow: inset 0 0 0 1px #E4DECE;'
+      });
+    }
+    return { accent, cells };
+  }
+}
+</script>
+</body>
+</html>

@@ -5,12 +5,14 @@
 // 한다 — 이 프로젝트 전반의 기조(안 되는 걸 되는 척하지 않기)를 그대로 따름.
 //
 // 라우트:
-//   GET  /daily?uid=...&date=YYYYMMDD
+//   (★ = Authorization: Bearer <그 uid의 인증 키> 필요. 아래 "요청 인증" 절 참고)
+//   GET  /daily?uid=...&date=YYYYMMDD ★
 //        → 그날의 시드/난이도/격자크기 + 제출용 1회용 토큰
-//   POST /scores  { uid, nickname, puzzle_date, elapsed_seconds, mistake_count, token }
-//   GET  /scores?date=YYYYMMDD&uid=...&limit=50
-//   POST /report  { reporter_uid, target_uid, puzzle_date, reason }
-//   POST /link-account  { device_uid, auth_code, choice? }  — 기기 uid를 구글 계정에 연결
+//   POST /scores  { uid, nickname, puzzle_date, elapsed_seconds, mistake_count, token } ★
+//   GET  /scores?date=YYYYMMDD&uid=...&limit=50   (키가 있으면 me/is_me, 응답에 uid 없음)
+//   POST /report  { reporter_uid, entry_id, puzzle_date, reason } ★(reporter_uid)
+//   GET  /stats?uid=... ★ / POST /stats { uid, stats } ★  — 개인 기록
+//   POST /link-account  { device_uid, auth_code, choice? } ★(device_uid) — 기기 uid를 구글 계정에 연결
 
 const MAX_ELAPSED_SECONDS = 7200; // 2시간 — 이보다 오래 걸렸다는 제출은 비정상으로 간주
 const MIN_ELAPSED_SECONDS = 1;
@@ -46,7 +48,7 @@ const DAILY_PRESETS = {
 const CORS_HEADERS = {
 	"Access-Control-Allow-Origin": "*",
 	"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-	"Access-Control-Allow-Headers": "Content-Type",
+	"Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
 function json(data, status = 200) {
@@ -224,6 +226,183 @@ async function verifySubmitToken(env, token, uid, puzzleDate, difficulty) {
 
 // ---------- 라우트 ----------
 
+// ---------- 요청 인증 (2026-09-14) ----------
+//
+// ⚠️ 예전엔 uid 하나만 알면 누구 요청이든 통과했다. 그런데 리더보드 응답이 순위에 오른
+// 모두의 uid를 그대로 내보내고 있어서, 남의 uid로 그 사람의 픽을 쓰거나(/purchase-item,
+// /spend-pix) 기록을 건드릴 수 있었다. 이제 uid에 대한 요청은 그 uid의 인증 키를
+// Authorization: Bearer 헤더로 함께 보내야 한다. 키 없이 받도록 되돌리지 말 것.
+//
+// 키는 HMAC(AUTH_HMAC_SECRET, "auth:v1:" + uid)다. 상태를 저장하지 않으므로 두 워커가
+// **같은 AUTH_HMAC_SECRET**만 가지면 서로 발급한 키를 검증할 수 있다(두 D1은 별개라
+// 공유 표를 둘 수 없다). 발급 경로는 딱 둘:
+//   - 기기 uid: 상점 워커 POST /register — uid당 처음 한 번만(registered_uids).
+//   - 계정 id: POST /link-account 성공 — 구글 auth code로 본인임을 증명한 뒤에만.
+// 비밀값을 바꾸면 모든 키가 무효가 된다(전원 재로그인·재등록 필요). 바꾸지 말 것.
+const AUTH_TOKEN_CONTEXT = "auth:v1:";
+
+async function mintAuthToken(env, uid) {
+	const key = await crypto.subtle.importKey(
+		"raw",
+		new TextEncoder().encode(env.AUTH_HMAC_SECRET),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"]
+	);
+	const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(AUTH_TOKEN_CONTEXT + uid));
+	return base64UrlEncode(sig);
+}
+
+// 길이가 같으면 모든 글자를 끝까지 비교한다(어디서 틀렸는지 시간으로 새지 않게).
+function constantTimeEqual(a, b) {
+	if (a.length !== b.length) return false;
+	let diff = 0;
+	for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+	return diff === 0;
+}
+
+async function isAuthorized(env, request, uid) {
+	if (!env.AUTH_HMAC_SECRET || uid === "") return false;
+	const header = request.headers.get("Authorization") || "";
+	if (!header.startsWith("Bearer ")) return false;
+	return constantTimeEqual(header.slice(7).trim(), await mintAuthToken(env, uid));
+}
+
+// 비밀값이 아직 안 들어갔으면 401이 아니라 503으로 정직하게 알린다(설정 문제와
+// 잘못된 키를 구분하기 위함).
+function unauthorized(env) {
+	if (!env.AUTH_HMAC_SECRET) return json({ error: "auth_unconfigured" }, 503);
+	return json({ error: "unauthorized" }, 401);
+}
+
+// ---------- 순위 항목 id ----------
+//
+// 순위 응답에는 uid 대신 이 값을 싣는다. HMAC(LEADERBOARD_HMAC_SECRET, 날짜+uid)라
+// 날짜마다 달라서 여러 날의 순위를 모아도 같은 사람인지 알 수 없고, 되돌릴 수도 없다.
+// 신고가 들어오면 서버가 그 날짜의 점수 행을 훑어 원래 uid를 찾는다(handleReport).
+const ENTRY_ID_LEN = 22;
+
+async function entryIdKey(env) {
+	return importHmacKey(env);
+}
+
+async function entryIdFor(key, date, uid) {
+	const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`entry:v1:${date}:${uid}`));
+	return base64UrlEncode(sig).slice(0, ENTRY_ID_LEN);
+}
+
+// ---------- 개인 기록 (2026-09-14) ----------
+//
+// 난이도×모드별 {완료 횟수, 최고 기록, 누적 시간}과 연속 도전. 예전엔 기기(user://stats.cfg)
+// 에만 있어서 재설치하면 사라졌다. 사용자당 한 줄(player_stats)이고 기간이 지나도 지우지 않는다.
+//
+// 합치는 규칙(기기 여러 대, 오프라인 후 동기화):
+//   - 칸마다 완료 횟수가 많은 쪽의 {횟수, 누적 시간}. 같으면 누적 시간이 큰 쪽.
+//   - 최고 기록은 두 쪽 중 빠른 값.
+//   - 연속 도전은 마지막 플레이 날짜가 늦은 쪽. 같으면 큰 값.
+// 더하지 않고 큰 쪽을 고르는 이유: 같은 기록이 두 번 올라와도(재시도·재설치) 부풀지 않게.
+// 대신 두 기기가 오프라인으로 따로 쌓은 판은 적은 쪽이 빠진다 — 개인 기록이라 감수한다.
+// 클라이언트 StatsManager.merge()와 같은 규칙이어야 한다. 한쪽만 바꾸지 말 것.
+//
+// 이 값은 클라이언트가 보내는 자기 신고라 순위나 보상에 쓰지 않는다. 인증 키가 있어야
+// 쓸 수 있으므로 남이 내 기록을 부풀릴 수는 없다.
+const MAX_STATS_JSON_LEN = 4096;
+const STATS_KEY_PATTERN = /^[0-3]_[01]$/;
+const MAX_STATS_BEST_SECONDS = 360000;
+
+function sanitizeStats(raw) {
+	if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+	const entriesIn = raw.entries ?? {};
+	if (entriesIn === null || typeof entriesIn !== "object" || Array.isArray(entriesIn)) return null;
+	const entries = {};
+	for (const [key, e] of Object.entries(entriesIn)) {
+		if (!STATS_KEY_PATTERN.test(key) || e === null || typeof e !== "object") return null;
+		const completions = Number(e.completions);
+		const best = Number(e.best_seconds);
+		const total = Number(e.total_seconds);
+		if (!Number.isInteger(completions) || completions < 0 || completions > 1000000) return null;
+		if (!Number.isFinite(total) || total < 0 || total > 1e9) return null;
+		if (!Number.isFinite(best) || !(best === -1 || (best > 0 && best <= MAX_STATS_BEST_SECONDS))) return null;
+		entries[key] = { completions, best_seconds: best, total_seconds: total };
+	}
+	const streakIn = raw.streak ?? {};
+	const current = Number(streakIn.current ?? 0);
+	const lastPlayDate = String(streakIn.last_play_date ?? "");
+	if (!Number.isInteger(current) || current < 0 || current > 100000) return null;
+	if (lastPlayDate !== "" && dateToUtcMs(lastPlayDate) === null) return null;
+	return { entries, streak: { current, last_play_date: lastPlayDate } };
+}
+
+function mergeStats(a, b) {
+	if (!a) return b;
+	if (!b) return a;
+	const entries = {};
+	for (const key of new Set([...Object.keys(a.entries), ...Object.keys(b.entries)])) {
+		const x = a.entries[key];
+		const y = b.entries[key];
+		if (!x || !y) {
+			entries[key] = x ?? y;
+			continue;
+		}
+		const base = y.completions > x.completions || (y.completions === x.completions && y.total_seconds > x.total_seconds) ? y : x;
+		const bests = [x.best_seconds, y.best_seconds].filter((v) => v > 0);
+		entries[key] = {
+			completions: base.completions,
+			total_seconds: base.total_seconds,
+			best_seconds: bests.length > 0 ? Math.min(...bests) : -1,
+		};
+	}
+	const sa = a.streak;
+	const sb = b.streak;
+	const streak = sb.last_play_date > sa.last_play_date || (sb.last_play_date === sa.last_play_date && sb.current > sa.current) ? sb : sa;
+	return { entries, streak };
+}
+
+async function readStats(env, uid) {
+	const row = await env.mosaic_leaderboard.prepare("SELECT stats FROM player_stats WHERE uid = ?1").bind(uid).first();
+	if (!row) return null;
+	try {
+		return sanitizeStats(JSON.parse(row.stats));
+	} catch (_e) {
+		return null;
+	}
+}
+
+async function handleGetStats(request, env) {
+	const url = new URL(request.url);
+	const uid = String(url.searchParams.get("uid") || "").trim();
+	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
+	return json({ uid, stats: await readStats(env, uid) });
+}
+
+async function handlePostStats(request, env) {
+	const text = await request.text();
+	if (text.length > MAX_STATS_JSON_LEN * 2) return json({ error: "too_large" }, 413);
+	let body;
+	try {
+		body = JSON.parse(text);
+	} catch (_e) {
+		return json({ error: "invalid_json" }, 400);
+	}
+	const uid = String(body.uid ?? "").trim();
+	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
+	const incoming = sanitizeStats(body.stats);
+	if (!incoming) return json({ error: "invalid_stats" }, 400);
+	const merged = mergeStats(await readStats(env, uid), incoming);
+	const serialized = JSON.stringify(merged);
+	if (serialized.length > MAX_STATS_JSON_LEN) return json({ error: "too_large" }, 413);
+	await env.mosaic_leaderboard
+		.prepare(
+			`INSERT INTO player_stats (uid, stats, updated_at) VALUES (?1, ?2, ?3)
+			 ON CONFLICT(uid) DO UPDATE SET stats = excluded.stats, updated_at = excluded.updated_at`
+		)
+		.bind(uid, serialized, Math.floor(Date.now() / 1000))
+		.run();
+	return json({ ok: true, stats: merged });
+}
+
 async function handleDaily(request, env) {
 	const url = new URL(request.url);
 	const uid = String(url.searchParams.get("uid") || "").trim();
@@ -232,6 +411,7 @@ async function handleDaily(request, env) {
 	if (uid === "" || uid.length > MAX_UID_LEN) {
 		return json({ error: "invalid_uid" }, 400);
 	}
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
 	if (!withinDateSlop(date)) {
 		return json({ error: "invalid_date" }, 400);
 	}
@@ -268,6 +448,7 @@ async function handleSubmit(request, env) {
 	if (uid === "" || uid.length > MAX_UID_LEN) {
 		return json({ error: "invalid_uid" }, 400);
 	}
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
 	if (nickname === "") {
 		return json({ error: "invalid_nickname" }, 400);
 	}
@@ -367,7 +548,7 @@ async function handleSubmit(request, env) {
 async function handleQuery(request, env) {
 	const url = new URL(request.url);
 	const date = url.searchParams.get("date") || todayUtc();
-	const uid = url.searchParams.get("uid") || "";
+	const requestedUid = url.searchParams.get("uid") || "";
 	const limit = Math.min(Number(url.searchParams.get("limit")) || DEFAULT_LIMIT, MAX_LIMIT);
 
 	if (dateToUtcMs(date) === null) {
@@ -378,6 +559,10 @@ async function handleQuery(request, env) {
 	// 난이도를 따로 고를 이유가 없다. (difficulty 쿼리 파라미터는 하위 호환으로
 	// 받아주되 무시한다.)
 	const difficulty = dailyDifficultyForDate(date);
+
+	// "내 기록"은 인증된 uid일 때만 계산한다. 키 없이 남의 uid를 넣으면 그냥 무시한다
+	// (순위와 기록 자체는 공개 정보라 거절까지 할 필요는 없다).
+	const uid = requestedUid !== "" && (await isAuthorized(env, request, requestedUid)) ? requestedUid : "";
 
 	const topRows = await env.mosaic_leaderboard.prepare(
 		`SELECT uid, nickname, elapsed_seconds, mistake_count,
@@ -412,18 +597,23 @@ async function handleQuery(request, env) {
 		}
 	}
 
-	return json({
-		date,
-		difficulty,
-		entries: topRows.results.map((row) => ({
+	// ⚠️ 응답에 uid를 싣지 않는다. 예전엔 모든 항목에 uid가 그대로 있었고, uid만 알면
+	// 그 사람의 픽을 쓸 수 있었다(인증이 붙기 전). 인증이 붙은 지금도 uid는 계정·기기를
+	// 가리키는 식별자라 공개할 이유가 없다. 신고는 entry_id로 받는다. 되돌리지 말 것.
+	const key = await entryIdKey(env);
+	const entries = [];
+	for (const row of topRows.results) {
+		entries.push({
 			rank: row.rank,
-			uid: row.uid,
+			entry_id: await entryIdFor(key, date, row.uid),
+			is_me: uid !== "" && row.uid === uid,
 			nickname: row.nickname,
 			elapsed_seconds: row.elapsed_seconds,
 			mistake_count: row.mistake_count,
-		})),
-		me,
-	});
+		});
+	}
+
+	return json({ date, difficulty, entries, me });
 }
 
 // 불쾌한 닉네임 신고. 자동 필터/조치는 없고 reports 테이블에 쌓아두기만 한다 —
@@ -437,26 +627,40 @@ async function handleReport(request, env) {
 	}
 
 	const reporterUid = String(body.reporter_uid ?? "").trim();
-	const targetUid = String(body.target_uid ?? "").trim();
+	const entryId = String(body.entry_id ?? "").trim();
 	const puzzleDate = String(body.puzzle_date ?? "").trim();
 	const reason = String(body.reason ?? "").trim().slice(0, MAX_REASON_LEN);
 
 	if (reporterUid === "" || reporterUid.length > MAX_UID_LEN) {
 		return json({ error: "invalid_reporter_uid" }, 400);
 	}
-	if (targetUid === "" || targetUid.length > MAX_UID_LEN) {
-		return json({ error: "invalid_target_uid" }, 400);
+	// 신고자도 인증한다 — 안 그러면 남의 이름으로 신고를 쌓을 수 있다.
+	if (!(await isAuthorized(env, request, reporterUid))) return unauthorized(env);
+	if (entryId === "" || entryId.length > 64) {
+		return json({ error: "invalid_entry_id" }, 400);
 	}
 	if (dateToUtcMs(puzzleDate) === null) {
 		return json({ error: "invalid_puzzle_date" }, 400);
 	}
 
+	// 앱은 다른 사람의 uid를 모르지만, 제재(nickname_locks)는 uid 단위라 여기서 원래 uid를
+	// 찾아 reports에 **그대로 기록한다**. 검수 절차(README)는 예전과 같다.
+	// 그 날짜의 점수 행만 훑는다 — 하루치라 규모가 커져도 이 비용은 신고 건수에만 비례한다.
 	const difficulty = dailyDifficultyForDate(puzzleDate);
-	const targetRow = await env.mosaic_leaderboard
-		.prepare("SELECT nickname FROM scores WHERE uid = ?1 AND puzzle_date = ?2 AND difficulty = ?3")
-		.bind(targetUid, puzzleDate, difficulty)
-		.first();
-	const targetNickname = targetRow ? targetRow.nickname : "";
+	const rows = await env.mosaic_leaderboard
+		.prepare("SELECT uid, nickname FROM scores WHERE puzzle_date = ?1 AND difficulty = ?2")
+		.bind(puzzleDate, difficulty)
+		.all();
+	const key = await entryIdKey(env);
+	let target = null;
+	for (const row of rows.results) {
+		if ((await entryIdFor(key, puzzleDate, row.uid)) === entryId) {
+			target = row;
+			break;
+		}
+	}
+	if (!target) return json({ error: "entry_not_found" }, 404);
+	if (target.uid === reporterUid) return json({ error: "cannot_report_self" }, 400);
 
 	// 같은 사람이 같은 대상을 같은 날짜로 여러 번 신고해도 한 줄만 남긴다(연타로
 	// D1을 채우는 걸 막고, 사람이 검수할 큐도 깨끗하게 유지).
@@ -466,7 +670,7 @@ async function handleReport(request, env) {
 			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'open')
 			 ON CONFLICT(reporter_uid, target_uid, puzzle_date) DO NOTHING`
 		)
-		.bind(reporterUid, targetUid, targetNickname, puzzleDate, difficulty, reason, Math.floor(Date.now() / 1000))
+		.bind(reporterUid, target.uid, target.nickname, puzzleDate, difficulty, reason, Math.floor(Date.now() / 1000))
 		.run();
 
 	return json({ ok: true });
@@ -571,6 +775,17 @@ async function verifiedAccountId(env, authCode) {
 // best_seconds는 기록이 하나도 없으면 0이 아니라 **null**이다 — 0으로 주면
 // "0초에 깼다"는 거짓말이 된다(CLAUDE.md의 -1/— 규칙과 같은 취지).
 async function leaderboardSummary(env, uid) {
+	// 개인 기록이 있으면 그걸로 센다(전체 기간). 점수 표는 8일만 보관해서 "최근"밖에 못 센다.
+	const stats = await readStats(env, uid);
+	if (stats) {
+		let clears = 0;
+		const bests = [];
+		for (const e of Object.values(stats.entries)) {
+			clears += e.completions;
+			if (e.best_seconds > 0) bests.push(e.best_seconds);
+		}
+		return { clears, best_seconds: bests.length > 0 ? Math.min(...bests) : null };
+	}
 	const row = await env.mosaic_leaderboard
 		.prepare("SELECT COUNT(*) AS clears, MIN(elapsed_seconds) AS best FROM scores WHERE uid = ?1")
 		.bind(uid)
@@ -587,7 +802,12 @@ async function leaderboardSummary(env, uid) {
 //   - reports: 남이 이 계정을 신고한 줄일 수도 있다. 그걸 "계정에 데이터가 있다"로
 //     세면 남이 신고 한 번 넣는 것만으로 남의 연결을 충돌 화면으로 밀어낼 수 있다.
 async function leaderboardDataCount(env, uid) {
-	const row = await env.mosaic_leaderboard.prepare("SELECT COUNT(*) AS cnt FROM scores WHERE uid = ?1").bind(uid).first();
+	// ⚠️ 점수 표만 보면 8일 넘게 쉰 계정이 "빈 계정"으로 보여 입양이 일어난다(점수는
+	// 보관 기간 정리로 지워진다). 지우지 않는 개인 기록도 같이 센다.
+	const row = await env.mosaic_leaderboard
+		.prepare("SELECT (SELECT COUNT(*) FROM scores WHERE uid = ?1) + (SELECT COUNT(*) FROM player_stats WHERE uid = ?1) AS cnt")
+		.bind(uid)
+		.first();
 	return row ? row.cnt : 0;
 }
 
@@ -597,7 +817,8 @@ async function leaderboardLeftoverCount(env, uid) {
 		.prepare(
 			`SELECT (SELECT COUNT(*) FROM scores WHERE uid = ?1)
 			      + (SELECT COUNT(*) FROM used_daily_tokens WHERE uid = ?1)
-			      + (SELECT COUNT(*) FROM reports WHERE reporter_uid = ?1 OR target_uid = ?1) AS cnt`
+			      + (SELECT COUNT(*) FROM reports WHERE reporter_uid = ?1 OR target_uid = ?1)
+			      + (SELECT COUNT(*) FROM player_stats WHERE uid = ?1) AS cnt`
 		)
 		.bind(uid)
 		.first();
@@ -619,6 +840,9 @@ async function handleLinkAccount(request, env) {
 	if (deviceUid === "" || deviceUid.length > MAX_UID_LEN) return json({ error: "invalid_device_uid" }, 400);
 	if (deviceUid.startsWith(ACCOUNT_ID_PREFIX)) return json({ error: "invalid_device_uid" }, 400);
 	if (authCode === "" || authCode.length > MAX_AUTH_CODE_LEN) return json({ error: "invalid_auth_code" }, 400);
+	// ⚠️ 기기 uid의 인증 키도 요구한다. 없으면 남의 기기 uid를 자기 구글 계정에 연결해
+	// (계정이 비어 있으면 입양으로) 그 기기의 픽·기록을 통째로 가져갈 수 있다.
+	if (!(await isAuthorized(env, request, deviceUid))) return unauthorized(env);
 	// "기기 데이터로 계정을 덮어쓰기"는 **일부러 만들지 않았다**(설계 4-3절).
 	// shop 쪽에서는 그게 돈을 지우는 조작이 되고, 여기서도 같은 이유로 두 워커의
 	// 선택지를 다르게 두지 않는다. 되살리지 말 것.
@@ -646,6 +870,7 @@ async function handleLinkAccount(request, env) {
 			status: "linked",
 			already_linked: true,
 			account_id: accountId,
+			auth_token: await mintAuthToken(env, accountId),
 			outcome: linked.outcome,
 			summary: await leaderboardSummary(env, accountId),
 		});
@@ -676,6 +901,7 @@ async function handleLinkAccount(request, env) {
 		return json({
 			status: "linked",
 			account_id: accountId,
+			auth_token: await mintAuthToken(env, accountId),
 			outcome: "discarded",
 			summary: await leaderboardSummary(env, accountId),
 		});
@@ -698,6 +924,7 @@ async function handleLinkAccount(request, env) {
 	await env.mosaic_leaderboard.batch([
 		env.mosaic_leaderboard.prepare("UPDATE OR IGNORE scores SET uid = ?1 WHERE uid = ?2").bind(accountId, deviceUid),
 		env.mosaic_leaderboard.prepare("UPDATE OR IGNORE used_daily_tokens SET uid = ?1 WHERE uid = ?2").bind(accountId, deviceUid),
+		env.mosaic_leaderboard.prepare("UPDATE OR IGNORE player_stats SET uid = ?1 WHERE uid = ?2").bind(accountId, deviceUid),
 		env.mosaic_leaderboard.prepare("UPDATE OR IGNORE reports SET reporter_uid = ?1 WHERE reporter_uid = ?2").bind(accountId, deviceUid),
 		env.mosaic_leaderboard.prepare("UPDATE OR IGNORE reports SET target_uid = ?1 WHERE target_uid = ?2").bind(accountId, deviceUid),
 		env.mosaic_leaderboard
@@ -713,6 +940,7 @@ async function handleLinkAccount(request, env) {
 	const resp = {
 		status: "linked",
 		account_id: accountId,
+		auth_token: await mintAuthToken(env, accountId),
 		outcome: "adopted",
 		summary: await leaderboardSummary(env, accountId),
 	};
@@ -791,6 +1019,15 @@ export default {
 			// INSERT가 나감) 쓰기 경로라 가장 낮은 한도를 건다.
 			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
 			return handleReport(request, env);
+		}
+		if (url.pathname === "/stats" && request.method === "GET") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_LENIENT", request))) return tooManyRequests();
+			return handleGetStats(request, env);
+		}
+		if (url.pathname === "/stats" && request.method === "POST") {
+			// 판을 끝낼 때마다 한 번 — 사람 손 속도라 STRICT로 충분하다.
+			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
+			return handlePostStats(request, env);
 		}
 		if (url.pathname === "/link-account" && request.method === "POST") {
 			// 재화(순위 기록)가 걸린 쓰기 + Google 토큰 교환까지 나가는 경로라 STRICT(설계 4-4절).

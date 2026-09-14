@@ -102,3 +102,14 @@ CREATE TABLE IF NOT EXISTS nickname_locks (
   locked_at INTEGER NOT NULL,
   note      TEXT NOT NULL DEFAULT ''
 );
+
+-- ---------- 개인 기록 (2026-09-14) ----------
+--
+-- 난이도×모드별 완료 횟수·최고 기록·누적 시간과 연속 도전. JSON 한 덩어리(4KB 이하).
+-- 합치는 규칙은 src/index.js의 mergeStats. 계정 연결 입양 때 uid를 같이 옮긴다.
+-- ⚠️ 지우지 말 것(보관 기간 정리 대상 아님) — 기기를 바꿔도 남기려고 만든 표다.
+CREATE TABLE IF NOT EXISTS player_stats (
+  uid        TEXT PRIMARY KEY,
+  stats      TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);

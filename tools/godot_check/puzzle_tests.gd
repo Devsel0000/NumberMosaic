@@ -37,6 +37,7 @@ func _run() -> void:
 				for v: bool in row:
 					if v: shown += 1
 			_ok(shown >= ceili(size * size * ratio), "%s keeps at least the minimum clues (%d)" % [label, shown])
+			print("INFO %s shown %d / target %d" % [label, shown, ceili(size * size * ratio)])
 			_ok(shown < size * size, "%s hides at least one clue" % label)
 			var again := PuzzleGenerator.generate(seed_value, size, ratio)
 			_ok(again != null and again.solution == m.solution and again.clues_shown == m.clues_shown, "%s is deterministic" % label)
@@ -58,6 +59,7 @@ func _run() -> void:
 	_ok(PuzzleModel.from_dict(good).memo_colors[0][0] == 5, "valid memo_colors kept")
 
 	_solver_cases()
+	_stats_merge_cases()
 	_generation_timing()
 
 	print("TESTS — failures: %d" % _fail)
@@ -126,6 +128,34 @@ func _solver_cases() -> void:
 	var diagonal := [[true, false], [false, true]]
 	var r6m = _model(diagonal, _grid(2, true))
 	_ok(not PuzzleSolver.solve(r6m)["solved"], "solver: ambiguous 2x2 (all clues 2) -> not solved")
+
+# ---------- 개인 기록 합치기 (서버 mergeStats와 같은 규칙이어야 한다) ----------
+
+func _stats_merge_cases() -> void:
+	var a := {
+		"entries": {"1_0": {"completions": 3, "best_seconds": 200.0, "total_seconds": 900.0}},
+		"streak": {"current": 2, "last_play_date": "20260910"},
+	}
+	var b := {
+		"entries": {
+			"1_0": {"completions": 2, "best_seconds": 150.0, "total_seconds": 500.0},
+			"2_1": {"completions": 1, "best_seconds": 400.0, "total_seconds": 400.0},
+		},
+		"streak": {"current": 5, "last_play_date": "20260912"},
+	}
+	var m := StatsManager.merge(a, b)
+	var e: Dictionary = m["entries"]["1_0"]
+	_ok(int(e["completions"]) == 3 and is_equal_approx(float(e["total_seconds"]), 900.0), "stats merge: keeps the side with more completions")
+	_ok(is_equal_approx(float(e["best_seconds"]), 150.0), "stats merge: best is the faster of both")
+	_ok((m["entries"] as Dictionary).has("2_1"), "stats merge: keeps keys only one side has")
+	_ok(int(m["streak"]["current"]) == 5, "stats merge: streak from the later play date")
+	var again := StatsManager.merge(m, m)
+	_ok(StatsManager._canonical(again) == StatsManager._canonical(m), "stats merge: merging with itself changes nothing (no double counting)")
+	var no_best := StatsManager.merge(
+		{"entries": {"0_0": {"completions": 1, "best_seconds": -1.0, "total_seconds": 10.0}}, "streak": {}},
+		{"entries": {}, "streak": {}}
+	)
+	_ok(is_equal_approx(float(no_best["entries"]["0_0"]["best_seconds"]), -1.0), "stats merge: missing best stays -1")
 
 # ---------- 생성 시간 (데스크톱 기준 참고값, 실패로 치지 않음) ----------
 #

@@ -96,7 +96,7 @@ const DATE_SLOP_DAYS = 1; // 기기와 서버(UTC)의 날짜 경계 오차 허�
 const CORS_HEADERS = {
 	"Access-Control-Allow-Origin": "*",
 	"Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-	"Access-Control-Allow-Headers": "Content-Type",
+	"Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
 function json(data, status = 200) {
@@ -219,6 +219,88 @@ function normalizeEcdsaSignature(sigBytes, componentLength = 32) {
 
 // ---------- 픽 원장 ----------
 
+// ---------- 요청 인증 (2026-09-14) ----------
+//
+// ⚠️ 예전엔 uid 하나만 알면 누구 요청이든 통과했다. 그런데 리더보드 응답이 순위에 오른
+// 모두의 uid를 그대로 내보내고 있어서, 남의 uid로 그 사람의 픽을 쓰거나(/purchase-item,
+// /spend-pix) 기록을 건드릴 수 있었다. 이제 uid에 대한 요청은 그 uid의 인증 키를
+// Authorization: Bearer 헤더로 함께 보내야 한다. 키 없이 받도록 되돌리지 말 것.
+//
+// 키는 HMAC(AUTH_HMAC_SECRET, "auth:v1:" + uid)다. 상태를 저장하지 않으므로 두 워커가
+// **같은 AUTH_HMAC_SECRET**만 가지면 서로 발급한 키를 검증할 수 있다(두 D1은 별개라
+// 공유 표를 둘 수 없다). 발급 경로는 딱 둘:
+//   - 기기 uid: 상점 워커 POST /register — uid당 처음 한 번만(registered_uids).
+//   - 계정 id: POST /link-account 성공 — 구글 auth code로 본인임을 증명한 뒤에만.
+// 비밀값을 바꾸면 모든 키가 무효가 된다(전원 재로그인·재등록 필요). 바꾸지 말 것.
+const AUTH_TOKEN_CONTEXT = "auth:v1:";
+
+async function mintAuthToken(env, uid) {
+	const key = await crypto.subtle.importKey(
+		"raw",
+		new TextEncoder().encode(env.AUTH_HMAC_SECRET),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"]
+	);
+	const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(AUTH_TOKEN_CONTEXT + uid));
+	return base64UrlEncode(sig);
+}
+
+// 길이가 같으면 모든 글자를 끝까지 비교한다(어디서 틀렸는지 시간으로 새지 않게).
+function constantTimeEqual(a, b) {
+	if (a.length !== b.length) return false;
+	let diff = 0;
+	for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+	return diff === 0;
+}
+
+async function isAuthorized(env, request, uid) {
+	if (!env.AUTH_HMAC_SECRET || uid === "") return false;
+	const header = request.headers.get("Authorization") || "";
+	if (!header.startsWith("Bearer ")) return false;
+	return constantTimeEqual(header.slice(7).trim(), await mintAuthToken(env, uid));
+}
+
+// 비밀값이 아직 안 들어갔으면 401이 아니라 503으로 정직하게 알린다(설정 문제와
+// 잘못된 키를 구분하기 위함).
+function unauthorized(env) {
+	if (!env.AUTH_HMAC_SECRET) return json({ error: "auth_unconfigured" }, 503);
+	return json({ error: "unauthorized" }, 401);
+}
+
+// 기기 uid의 인증 키를 처음 한 번만 발급한다.
+//
+// uid당 한 번뿐이라, 키를 잃어버린 기기(앱 데이터 삭제 등)는 같은 uid로 다시 받을 수 없다 —
+// 그땐 새 uid로 시작하거나 구글 계정 연결로 되찾는다. 여러 번 발급하게 바꾸면 uid를 아는
+// 누구나 키를 받아갈 수 있어 인증이 의미가 없어진다. 되돌리지 말 것.
+//
+// 이 코드가 배포되기 전부터 쓰던 기기는 등록 기록이 없으므로 처음 요청하는 쪽이 받는다
+// (선착순). uid가 새던 리더보드 응답을 같은 배포에서 막았고, 출시 전이라 감수한다.
+const DEVICE_UID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+
+async function handleRegister(request, env) {
+	if (!env.AUTH_HMAC_SECRET) return json({ error: "auth_unconfigured" }, 503);
+	let body;
+	try {
+		body = await request.json();
+	} catch (_e) {
+		return json({ error: "invalid_json" }, 400);
+	}
+	const uid = String(body.uid ?? "").trim();
+	// 계정 id("g:" 접두사)는 등록으로 받을 수 없다 — 구글 인증을 거친 연결로만 받는다.
+	if (!DEVICE_UID_PATTERN.test(uid) || uid.startsWith(ACCOUNT_ID_PREFIX)) {
+		return json({ error: "invalid_uid" }, 400);
+	}
+	const result = await env.mosaic_shop
+		.prepare("INSERT INTO registered_uids (uid, registered_at) VALUES (?1, ?2) ON CONFLICT(uid) DO NOTHING")
+		.bind(uid, Math.floor(Date.now() / 1000))
+		.run();
+	if ((result?.meta?.changes ?? 0) === 0) {
+		return json({ error: "already_registered" }, 409);
+	}
+	return json({ ok: true, uid, auth_token: await mintAuthToken(env, uid) });
+}
+
 async function getBalance(env, uid) {
 	const row = await env.mosaic_shop.prepare("SELECT balance FROM pix_balances WHERE uid = ?1").bind(uid).first();
 	return row ? row.balance : 0;
@@ -279,6 +361,7 @@ async function handlePurchaseItem(request, env) {
 	const itemId = String(body.item_id ?? "").trim();
 
 	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
 	const price = PIX_ITEM_PRICES[itemId];
 	if (price === undefined) return json({ error: "unknown_item" }, 400);
 
@@ -309,6 +392,7 @@ async function handleOwnedItems(request, env) {
 	const url = new URL(request.url);
 	const uid = url.searchParams.get("uid") || "";
 	if (uid === "") return json({ error: "missing_uid" }, 400);
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
 
 	const rows = await env.mosaic_shop.prepare("SELECT item_id FROM owned_items WHERE uid = ?1").bind(uid).all();
 	return json({ uid, items: rows.results.map((r) => r.item_id) });
@@ -334,6 +418,7 @@ async function handleSpendPix(request, env) {
 	const nonce = String(body.nonce ?? "").trim();
 
 	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
 	if (nonce === "") return json({ error: "missing_nonce" }, 400);
 	const price = HINT_PRICES[reason];
 	if (price === undefined) return json({ error: "unknown_reason" }, 400);
@@ -365,6 +450,7 @@ async function handleEntitlements(request, env) {
 	const url = new URL(request.url);
 	const uid = url.searchParams.get("uid") || "";
 	if (uid === "") return json({ error: "missing_uid" }, 400);
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
 
 	const expiresAt = await getAdRemovalExpiry(env, uid);
 	const now = Math.floor(Date.now() / 1000);
@@ -382,6 +468,7 @@ async function handleBalance(request, env) {
 	if (uid === "") {
 		return json({ error: "missing_uid" }, 400);
 	}
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
 	return json({ uid, balance: await getBalance(env, uid) });
 }
 
@@ -457,6 +544,7 @@ async function handleVerifyPurchase(request, env) {
 	if (uid === "" || sku === "" || token === "") {
 		return json({ error: "missing_fields" }, 400);
 	}
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
 	if (!PIX_AMOUNTS.hasOwnProperty(sku) && sku !== AD_REMOVAL_SKU) {
 		return json({ error: "unknown_sku" }, 400);
 	}
@@ -577,6 +665,7 @@ async function handleRewardToken(request, env) {
 	const difficulty = Number(url.searchParams.get("difficulty"));
 
 	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
 	if (!withinDateSlop(date)) return json({ error: "invalid_date" }, 400);
 	if (rewardType !== "daily_challenge" && rewardType !== "normal_mode") {
 		return json({ error: "invalid_reward_type" }, 400);
@@ -603,6 +692,7 @@ async function handleClaimReward(request, env) {
 	const difficulty = Number(body.difficulty);
 
 	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
 	// 날짜를 오늘 ±1일로 제한하는 이 한 줄이 "임의 날짜로 픽 무한 발급" 구멍을 막는다.
 	if (!withinDateSlop(date)) return json({ error: "invalid_date" }, 400);
 	if (rewardType !== "daily_challenge" && rewardType !== "normal_mode") {
@@ -969,6 +1059,9 @@ async function handleLinkAccount(request, env) {
 	if (deviceUid === "" || deviceUid.length > MAX_UID_LEN) return json({ error: "invalid_device_uid" }, 400);
 	if (deviceUid.startsWith(ACCOUNT_ID_PREFIX)) return json({ error: "invalid_device_uid" }, 400);
 	if (authCode === "" || authCode.length > MAX_AUTH_CODE_LEN) return json({ error: "invalid_auth_code" }, 400);
+	// ⚠️ 기기 uid의 인증 키도 요구한다. 없으면 남의 기기 uid를 자기 구글 계정에 연결해
+	// (계정이 비어 있으면 입양으로) 그 기기의 픽·기록을 통째로 가져갈 수 있다.
+	if (!(await isAuthorized(env, request, deviceUid))) return unauthorized(env);
 	// "기기 데이터로 계정을 덮어쓰기"는 **일부러 만들지 않았다**(설계 4-3절).
 	// 계정 쪽에 실제 결제로 산 것이 있으면 그건 돈을 지우는 조작이고, 되돌릴 수
 	// 없는 파괴적 선택은 사용자에게 물어서도 안 된다. 되살리지 말 것.
@@ -997,6 +1090,7 @@ async function handleLinkAccount(request, env) {
 			status: "linked",
 			already_linked: true,
 			account_id: accountId,
+			auth_token: await mintAuthToken(env, accountId),
 			outcome: linked.outcome,
 			summary: await shopSummary(env, accountId),
 		});
@@ -1028,6 +1122,7 @@ async function handleLinkAccount(request, env) {
 		return json({
 			status: "linked",
 			account_id: accountId,
+			auth_token: await mintAuthToken(env, accountId),
 			outcome: "discarded",
 			summary: await shopSummary(env, accountId),
 		});
@@ -1064,6 +1159,7 @@ async function handleLinkAccount(request, env) {
 	const resp = {
 		status: "linked",
 		account_id: accountId,
+		auth_token: await mintAuthToken(env, accountId),
 		outcome: "adopted",
 		summary: await shopSummary(env, accountId),
 	};
@@ -1117,6 +1213,11 @@ export default {
 		}
 		if (url.pathname === "/health") {
 			return json({ ok: true });
+		}
+		if (url.pathname === "/register" && request.method === "POST") {
+			// 새 기기가 한 번 부르는 경로지만 uid를 바꿔가며 두드릴 수 있어 STRICT.
+			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();
+			return handleRegister(request, env);
 		}
 		if (url.pathname === "/verify-purchase" && request.method === "POST") {
 			// 캐시 미스면 Google OAuth 토큰 교환 + Developer API 호출까지 나가는

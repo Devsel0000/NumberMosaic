@@ -1,213 +1,501 @@
 extends Control
 
-# main.gd/settings.gd/game.gd와 같은 방식(코드로 전체 조립)으로 작성.
-# 화면 진입 애니메이션: 배경이 살짝 페이드인 → 카드가 튕기듯 확대되며 등장 →
-# 제목이 한 번 통통 튀고 → 통계 줄들이 순서대로 위로 슬라이드하며 나타나고 →
-# 마지막에 "메인으로" 버튼이 1초 뒤 페이드인(그 전까지는 눌리지 않음).
+# 퍼즐 완료 화면. 두 장을 옆으로 넘기는 구조다(docs/design/end-screens 시안 B + C, 2026-09-14).
+#
+#   0장(보드) — 방금 완성한 판과 완료 시간, 이번 판 요약. **버튼이 없다** — 결과를 보는 장이다.
+#   1장(기록) — 시간을 크게, 내 최고·평균과 비교, 데일리 순위 기록 결과, 받은 픽, "메인으로".
+#
+# 0장이 뜨고 AUTO_ADVANCE_SECONDS 뒤 저절로 1장으로 넘어간다. 그 전에 사용자가 화면을 만지면
+# 저절로 넘기지 않는다(보고 있는 걸 빼앗지 않기 위함). 양쪽으로 스와이프해서 오갈 수 있다.
+#
+# 예전엔 카드 한 장에 모든 걸 넣고 픽 획득·순위 기록은 토스트로 잠깐 띄웠다. 토스트는
+# 금방 사라져서 놓치기 쉬워 1장 안에 고정된 줄로 옮겼다.
+#
+# ⚠️ 판 그림은 BoardPreview가 _draw() 한 번에 그린다. 칸마다 노드를 만들지 말 것(20×20이면
+# 400개라 화면이 뜰 때 끊긴다).
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
-const BUTTON_DELAY_SECONDS := 1.0
+const LEADERBOARD_SCENE := "res://scenes/Leaderboard.tscn"
+const AUTO_ADVANCE_SECONDS := 3.0
+# 페이지 폭의 이 비율 이상 끌면 넘긴다.
+const SWIPE_THRESHOLD_RATIO := 0.2
+const SNAP_SECONDS := 0.28
+const PAGE_SIDE_MARGIN := 20
+const PAGE_COUNT := 2
 
 var _colors: Dictionary
-var _background: ColorRect
-var _card: PanelContainer
-var _title: Label
-var _stagger_items: Array = []
-var _back_button: Button
+var _pages_clip: Control
+var _pages_row: Control
+var _pages: Array[Control] = []
+var _dots: Array[Panel] = []
+var _page := 0
+var _user_interacted := false
+var _dragging := false
+var _drag_start_x := 0.0
+var _row_start_x := 0.0
+var _snap_tween: Tween
+
+var _reward_pending := false
+var _reward_chip: PanelContainer
+var _reward_chip_label: Label
+var _reward_value_label: Label
+var _rank_label: Label
 
 func _ready() -> void:
 	_colors = Palette.current()
-	_build_ui()
-	call_deferred("_play_intro")
-	# game.gd가 완료 시점에 이미 보상 청구를 보내놨다(ShopClient.claim_reward) —
-	# 응답은 이 화면이 뜬 뒤에 도착하므로 여기서 받아서 토스트로 보여준다.
-	# pix_granted가 0이면(이미 오늘 받았거나 실패) 조용히 넘어간다.
+	_build()
+	# game.gd가 화면을 넘기기 직전에 보상 청구와 순위 제출을 보내놨다 — 응답은 이 화면에서 받는다.
 	ShopClient.reward_claimed.connect(_on_reward_claimed)
-	# 데일리 재도전 정책(처음 성공한 한 번만 리더보드 반영) 안내. game.gd가
-	# 완료 시점에 이미 제출을 보내놨고, 응답은 이 화면에서 받는다.
+	ShopClient.request_failed.connect(_on_reward_request_failed)
 	LeaderboardClient.submit_finished.connect(_on_submit_finished)
+	get_viewport().size_changed.connect(_layout_pages)
+	call_deferred("_layout_pages")
+	call_deferred("_play_intro")
+	get_tree().create_timer(AUTO_ADVANCE_SECONDS).timeout.connect(_on_auto_advance)
 
-func _on_reward_claimed(pix_granted: int, _balance: int) -> void:
-	if pix_granted > 0:
-		_show_pix_toast(pix_granted)
-
-# 데일리 순위 제출 결과. **세 경우를 모두 알린다.**
-#
-# 예전엔 already_submitted일 때만 말하고 정상 제출은 침묵했다. 그런데 데일리를
-# 처음 깬 경우가 바로 그 침묵 경로라, 화면에도 데일리 표시가 없고 토스트도 없어서
-# "완성했는데 아무 일도 안 일어난다"가 됐다. 성공을 말하기로 한 이상 실패도
-# 말해야 한다 — 성공만 말하면 침묵이 "실패"와 "아직 응답 안 옴" 둘 다를 뜻하게
-# 되어 더 헷갈린다.
-#
-# already_submitted는 "요청은 성공했지만 오늘 이 데일리 점수는 이미 다른 시도로
-# 기록돼 있어서 반영되지 않았다"는 뜻이다(정상 완료는 매번 제출을 시도하고
-# 서버가 처음 것만 남기므로, 두 번째 이후 완료마다 뜬다 — 스팸이 아니라 매번
-# 정확한 사실이다).
-#
-# 기준선(오프셋)은 넘기지 않는다 — UIKit이 최대 3줄까지 알아서 쌓아주므로
-# 같은 화면에서는 같은 기준선을 써야 간격이 맞는다.
-func _on_submit_finished(success: bool, already_submitted: bool) -> void:
-	if not success:
-		UIKit.show_toast(self, _colors, "순위 제출에 실패했어요. 기록은 저장됐어요.", 2.4)
-	elif already_submitted:
-		UIKit.show_toast(self, _colors, "오늘 순위는 이미 기록돼 있어요 — 이번 판은 반영되지 않아요.", 2.4)
-	else:
-		UIKit.show_toast(self, _colors, "오늘의 순위에 기록됐어요!", 2.0)
-
-func _show_pix_toast(pix: int) -> void:
-	UIKit.show_toast(self, _colors, "픽 %d개 획득!" % pix, 2.0, 90.0, _colors.accent)
-
-func _build_ui() -> void:
+func _build() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 
-	_background = ColorRect.new()
-	_background.color = _colors.bg_base
-	_background.anchor_right = 1.0
-	_background.anchor_bottom = 1.0
-	_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_background.modulate.a = 0.0
-	add_child(_background)
+	var background := ColorRect.new()
+	background.color = _colors.bg_base
+	background.anchor_right = 1.0
+	background.anchor_bottom = 1.0
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(background)
 
-	var center := CenterContainer.new()
-	center.anchor_right = 1.0
-	center.anchor_bottom = 1.0
-	add_child(center)
+	_pages_clip = Control.new()
+	_pages_clip.anchor_right = 1.0
+	_pages_clip.anchor_bottom = 1.0
+	_pages_clip.clip_contents = true
+	_pages_clip.mouse_filter = Control.MOUSE_FILTER_STOP
+	_pages_clip.gui_input.connect(_on_pages_input)
+	add_child(_pages_clip)
 
-	_card = PanelContainer.new()
-	_card.custom_minimum_size = Vector2(280, 0)
-	_card.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 22))
-	_card.modulate.a = 0.0
-	_card.scale = Vector2(0.85, 0.85)
-	center.add_child(_card)
+	_pages_row = Control.new()
+	_pages_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pages_clip.add_child(_pages_row)
 
-	var margin := MarginContainer.new()
-	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 28)
-	_card.add_child(margin)
+	_pages.append(_build_board_page())
+	_pages.append(_build_record_page())
+	for page: Control in _pages:
+		_pages_row.add_child(page)
+		_ignore_mouse_except_buttons(page)
 
+	# 페이지 점. 두 장 공통이라 페이지 밖 위쪽에 고정한다.
+	var dots_margin := MarginContainer.new()
+	dots_margin.anchor_right = 1.0
+	dots_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIKit.apply_safe_top_margin(dots_margin, self)
+	add_child(dots_margin)
+	var dots_row := HBoxContainer.new()
+	dots_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	dots_row.add_theme_constant_override("separation", 8)
+	dots_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dots_margin.add_child(dots_row)
+	for i in PAGE_COUNT:
+		var dot := Panel.new()
+		dot.custom_minimum_size = Vector2(8, 8)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dots_row.add_child(dot)
+		_dots.append(dot)
+	_update_dots()
+
+# 페이지 안의 카드·라벨이 입력을 삼키면 스와이프가 안 된다. 버튼만 입력을 받게 한다.
+func _ignore_mouse_except_buttons(node: Node) -> void:
+	if node is Control and not (node is BaseButton):
+		(node as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for child in node.get_children():
+		_ignore_mouse_except_buttons(child)
+
+func _new_page() -> Array:
+	var page := MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		page.add_theme_constant_override(side, PAGE_SIDE_MARGIN)
+	# 위쪽은 페이지 점 자리까지 비운다.
+	UIKit.apply_safe_top_margin(page, self, 28)
+	page.add_theme_constant_override("margin_bottom", 20)
 	var vbox := VBoxContainer.new()
-	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", 18)
-	margin.add_child(vbox)
+	page.add_child(vbox)
+	return [page, vbox]
 
-	_title = UIKit.styled_label("축하합니다!", _colors.text_primary, 24)
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(_title)
+func _context_text() -> String:
+	var puzzle := GameManager.current_puzzle
+	var difficulty_text: String = SettingsManager.difficulty_label(GameManager.current_difficulty)
+	var size_text := "%d×%d" % [puzzle.size, puzzle.size] if puzzle != null else ""
+	if GameManager.is_daily_puzzle:
+		return "%s 데일리 · %s %s" % [_daily_date_text(), difficulty_text, size_text]
+	var mode_text := "도전" if GameManager.current_mode == GameManager.GameMode.CHALLENGE else "일반"
+	return "%s %s %s" % [difficulty_text, size_text, mode_text]
 
-	# 데일리는 일반 게임과 다른 판이라는 걸 화면에서도 알 수 있어야 한다 —
-	# 예전엔 완료 화면이 완전히 동일해서 무엇을 깬 건지 구분이 안 됐다.
-	var subtitle_text := "오늘의 데일리 퍼즐을 완성했어요" if GameManager.is_daily_puzzle else "퍼즐을 완성했어요"
-	var subtitle := UIKit.styled_label(subtitle_text, _colors.text_secondary, 13)
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(subtitle)
-	_stagger_items.append(subtitle)
+# ---------- 0장: 완성한 판 ----------
+
+func _build_board_page() -> Control:
+	var parts := _new_page()
+	var page: MarginContainer = parts[0]
+	var vbox: VBoxContainer = parts[1]
+
+	var header := VBoxContainer.new()
+	header.add_theme_constant_override("separation", 4)
+	vbox.add_child(header)
+	var context := UIKit.styled_label(_context_text(), _colors.text_secondary, 12)
+	context.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_child(context)
+	var title := UIKit.styled_label("완성했어요", _colors.text_primary, 26)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_child(title)
+
+	if GameManager.current_puzzle != null:
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 22))
+		card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var card_margin := MarginContainer.new()
+		for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+			card_margin.add_theme_constant_override(side, 14)
+		card.add_child(card_margin)
+		var max_width := 384.0 - PAGE_SIDE_MARGIN * 2 - 28
+		card_margin.add_child(BoardPreview.create(_colors, GameManager.current_puzzle, BoardPreview.Mode.SOLUTION, [], max_width))
+		vbox.add_child(card)
+
+	var time_block := VBoxContainer.new()
+	time_block.add_theme_constant_override("separation", 0)
+	vbox.add_child(time_block)
+	var time_label := UIKit.styled_label(UIKit.format_seconds(GameManager.elapsed_seconds), _colors.text_primary, 44)
+	time_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	time_block.add_child(time_label)
+	var time_caption := UIKit.styled_label("완료 시간", _colors.text_secondary, 12)
+	time_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	time_block.add_child(time_caption)
+
+	var chips := HFlowContainer.new()
+	chips.alignment = FlowContainer.ALIGNMENT_CENTER
+	chips.add_theme_constant_override("h_separation", 8)
+	chips.add_theme_constant_override("v_separation", 8)
+	vbox.add_child(chips)
+	chips.add_child(_chip("실수 %d회" % GameManager.total_mistakes, false))
+	var stats := StatsManager.get_stats(GameManager.current_difficulty, GameManager.current_mode)
+	var best: float = stats["best_seconds"]
+	if best >= 0.0:
+		chips.add_child(_chip("최고 %s" % UIKit.format_seconds(best), false))
+	if StatsManager.current_streak > 0:
+		chips.add_child(_chip("연속 %d일" % StatsManager.current_streak, false))
+	# 보상은 응답이 오면 채운다. 보상 청구를 안 보낸 판(일반 도전 모드)은 아예 없다.
+	if _reward_requested():
+		_reward_pending = true
+		_reward_chip = _chip("", true)
+		_reward_chip_label = _reward_chip.get_meta("label")
+		_reward_chip.visible = false
+		chips.add_child(_reward_chip)
+
+	return page
+
+func _chip(text: String, accent: bool) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var style: StyleBoxFlat
+	if accent:
+		style = UIKit.panel_style(_colors.accent, 999)
+	else:
+		style = UIKit.panel_style(_colors.bg_surface, 999, _colors.grid_line, 1)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 6
+	style.content_margin_bottom = 6
+	panel.add_theme_stylebox_override("panel", style)
+	var label := UIKit.styled_label(text, _colors.text_oninverse if accent else _colors.text_primary, 12)
+	UIKit.pin_default_font(label)  # 픽 표시에 ◆가 들어간다
+	panel.add_child(label)
+	panel.set_meta("label", label)
+	return panel
+
+# ---------- 1장: 기록 ----------
+
+func _build_record_page() -> Control:
+	var parts := _new_page()
+	var page: MarginContainer = parts[0]
+	var vbox: VBoxContainer = parts[1]
+	vbox.add_theme_constant_override("separation", 16)
+
+	var info: Dictionary = StatsManager.last_completion
+	var elapsed := GameManager.elapsed_seconds
+
+	var head := VBoxContainer.new()
+	head.add_theme_constant_override("separation", 4)
+	vbox.add_child(head)
+	head.add_child(UIKit.styled_label("퍼즐 완성 · %s" % _context_text(), _colors.text_secondary, 13))
+	head.add_child(UIKit.styled_label(UIKit.format_seconds(elapsed), _colors.text_primary, 64))
+
+	var badge_row := HBoxContainer.new()
+	badge_row.add_theme_constant_override("separation", 8)
+	head.add_child(badge_row)
+	var badge_text := _best_badge_text(info, elapsed)
+	if badge_text != "":
+		var badge := PanelContainer.new()
+		var badge_style := UIKit.panel_style(Color(_colors.accent, 0.16), 999)
+		badge_style.content_margin_left = 10
+		badge_style.content_margin_right = 10
+		badge_style.content_margin_top = 4
+		badge_style.content_margin_bottom = 4
+		badge.add_theme_stylebox_override("panel", badge_style)
+		# 강조색 글자는 흰/크림 바탕 대비가 모자라서 기본 글자색으로 쓴다.
+		badge.add_child(UIKit.styled_label(badge_text, _colors.text_primary, 12))
+		badge_row.add_child(badge)
+	badge_row.add_child(UIKit.styled_label("실수 %d회" % GameManager.total_mistakes, _colors.text_secondary, 12))
+
+	vbox.add_child(_build_comparison_card(elapsed))
 
 	if GameManager.is_daily_puzzle:
-		var daily_row := _build_stat_row("데일리", _daily_date_text())
-		vbox.add_child(daily_row)
-		_stagger_items.append(daily_row)
+		var rank_row := _info_row("순위 기록 중…")
+		_rank_label = rank_row.get_meta("label")
+		var view_button := Button.new()
+		view_button.text = "보기"
+		view_button.flat = true
+		view_button.focus_mode = Control.FOCUS_NONE
+		view_button.custom_minimum_size = Vector2(UIKit.MIN_TOUCH, UIKit.MIN_TOUCH)
+		view_button.add_theme_color_override("font_color", _colors.text_primary)
+		view_button.add_theme_font_size_override("font_size", 13)
+		view_button.pressed.connect(_on_view_leaderboard_pressed)
+		(rank_row.get_meta("row") as HBoxContainer).add_child(view_button)
+		vbox.add_child(rank_row)
 
-	var time_row := _build_stat_row("완료 시간", UIKit.format_seconds(GameManager.elapsed_seconds))
-	vbox.add_child(time_row)
-	_stagger_items.append(time_row)
+	if _reward_requested():
+		var reward_row := _info_row("데일리 보상" if GameManager.is_daily_puzzle else "완료 보상")
+		_reward_value_label = UIKit.styled_label("확인 중…", _colors.text_primary, 13)
+		UIKit.pin_default_font(_reward_value_label)
+		(reward_row.get_meta("row") as HBoxContainer).add_child(_reward_value_label)
+		vbox.add_child(reward_row)
 
-	# 광고로 이어하기를 했어도 실제로 틀린 총 횟수를 보여준다(리더보드 제출값과 동일).
-	var mistake_row := _build_stat_row("이번 판 실수", "%d회" % GameManager.total_mistakes)
-	vbox.add_child(mistake_row)
-	_stagger_items.append(mistake_row)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(spacer)
 
-	var stats_label := UIKit.styled_label(_build_history_text(), _colors.text_secondary, 12)
-	stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vbox.add_child(stats_label)
-	_stagger_items.append(stats_label)
+	var back_button := Button.new()
+	back_button.text = "메인으로"
+	back_button.custom_minimum_size = Vector2(0, 48)
+	back_button.focus_mode = Control.FOCUS_NONE
+	UIKit.apply_flat_button(back_button, _colors.accent, _colors.text_oninverse, 999)
+	back_button.pressed.connect(_on_back_to_main_pressed)
+	vbox.add_child(back_button)
 
-	_back_button = Button.new()
-	_back_button.text = "메인으로"
-	_back_button.custom_minimum_size = Vector2(0, 48)
-	_back_button.focus_mode = Control.FOCUS_NONE
-	_back_button.disabled = true
-	_back_button.modulate.a = 0.0
-	UIKit.apply_flat_button(_back_button, _colors.accent, _colors.text_oninverse, 999)
-	_back_button.pressed.connect(_on_back_to_main_pressed)
-	vbox.add_child(_back_button)
+	return page
 
-	# 초반엔 안 보이는 상태에서 시작하니까, 뒤에 숨어있는 요소들 위로도 클릭이
-	# 새지 않게 카드 전체를 우선 하나의 오버레이로 다룬다(별도 처리 불필요 —
-	# 각 요소가 자기 rect 안에서만 클릭을 받으므로 자연히 안전).
+func _best_badge_text(info: Dictionary, elapsed: float) -> String:
+	if info.is_empty():
+		return ""
+	var previous_best: float = info.get("previous_best", -1.0)
+	if previous_best < 0.0:
+		return "첫 완료 기록"
+	if bool(info.get("is_new_best", false)):
+		return "새 최고 기록!"
+	return "최고 기록까지 %d초" % ceili(elapsed - previous_best)
 
-func _build_stat_row(label_text: String, value_text: String) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 20)
-	var label := UIKit.styled_label(label_text, _colors.text_secondary, 13)
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# 라벨이 늘어나는 쪽이므로 여기서 줄여야 오른쪽 값이 카드 밖으로 안 밀린다.
-	# clip_text가 없으면 Label의 최소 폭이 글자 폭이라, 폭 넓은 폰트에서는
-	# 라벨+값 합이 카드보다 길어지고 값이 잘려 보인다.
-	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.clip_text = true
-	row.add_child(label)
-	row.add_child(UIKit.styled_label(value_text, _colors.text_primary, 15))
+func _build_comparison_card(elapsed: float) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 22))
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 20)
+	card.add_child(margin)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	margin.add_child(vbox)
+
+	var difficulty := GameManager.current_difficulty
+	var mode := GameManager.current_mode
+	var mode_text := "도전" if mode == GameManager.GameMode.CHALLENGE else "일반"
+	vbox.add_child(UIKit.styled_label("내 %s·%s 기록과 비교" % [SettingsManager.difficulty_label(difficulty), mode_text], _colors.text_primary, 13))
+
+	var stats := StatsManager.get_stats(difficulty, mode)
+	var completions: int = int(stats["completions"])
+	if completions <= 1:
+		var first := UIKit.styled_label("첫 기록이라 아직 비교할 기록이 없어요.", _colors.text_secondary, 12)
+		first.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		vbox.add_child(first)
+		return card
+
+	var best: float = stats["best_seconds"]
+	var average := StatsManager.get_average_seconds(difficulty, mode)
+	var longest := maxf(elapsed, maxf(best, average))
+	vbox.add_child(_bar_row("이번 판", elapsed, longest, _colors.accent, true))
+	vbox.add_child(_bar_row("최고", best, longest, _colors.text_primary, false))
+	vbox.add_child(_bar_row("평균 (%d회)" % completions, average, longest, _colors.grid_line, false))
+	return card
+
+func _bar_row(label_text: String, seconds: float, longest: float, fill: Color, emphasize: bool) -> VBoxContainer:
+	var row := VBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var header := HBoxContainer.new()
+	row.add_child(header)
+	var text_color: Color = _colors.text_primary if emphasize else _colors.text_secondary
+	var name_label := UIKit.styled_label(label_text, text_color, 12)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(name_label)
+	header.add_child(UIKit.styled_label(UIKit.format_seconds(seconds), text_color, 12))
+
+	var track := PanelContainer.new()
+	track.custom_minimum_size = Vector2(0, 10)
+	track.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_base, 999))
+	row.add_child(track)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 0)
+	track.add_child(bar)
+	var ratio := clampf(seconds / longest, 0.04, 1.0) if longest > 0.0 else 0.04
+	var filled := Panel.new()
+	filled.add_theme_stylebox_override("panel", UIKit.panel_style(fill, 999))
+	filled.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	filled.size_flags_stretch_ratio = ratio
+	bar.add_child(filled)
+	var rest := Control.new()
+	rest.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rest.size_flags_stretch_ratio = maxf(1.0 - ratio, 0.0001)
+	bar.add_child(rest)
 	return row
 
+# 흰 카드 한 줄: 왼쪽 설명 + 오른쪽 자리(호출부가 채움).
+func _info_row(text: String) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 16))
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 14)
+	margin.add_theme_constant_override("margin_right", 8)
+	margin.add_theme_constant_override("margin_top", 4)
+	margin.add_theme_constant_override("margin_bottom", 4)
+	panel.add_child(margin)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
+	margin.add_child(row)
+	var label := UIKit.styled_label(text, _colors.text_primary, 13)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(label)
+	panel.set_meta("label", label)
+	panel.set_meta("row", row)
+	return panel
+
+func _reward_requested() -> bool:
+	# game.gd가 보상 청구를 보내는 조건과 같다(데일리 또는 일반 모드).
+	return GameManager.is_daily_puzzle or GameManager.current_mode == GameManager.GameMode.NORMAL
+
+# ---------- 서버 응답 ----------
+
+func _on_reward_claimed(pix_granted: int, _balance: int) -> void:
+	_reward_pending = false
+	if _reward_value_label != null:
+		_reward_value_label.text = "픽 +%d" % pix_granted if pix_granted > 0 else "오늘은 이미 받았어요"
+	if _reward_chip != null and pix_granted > 0:
+		_reward_chip_label.text = "픽 +%d" % pix_granted
+		_reward_chip.visible = true
+
+# ShopClient의 실패 신호는 요청을 가리지 않는다. 보상을 기다리는 중일 때만 보상 실패로 본다.
+func _on_reward_request_failed() -> void:
+	if not _reward_pending:
+		return
+	_reward_pending = false
+	if _reward_value_label != null:
+		_reward_value_label.text = "받지 못했어요"
+
+# 데일리 순위 제출 결과. 세 경우를 모두 적는다 — 성공만 말하면 침묵이 "실패"와 "아직 응답
+# 안 옴"을 둘 다 뜻하게 되어 헷갈린다. already_submitted는 오늘 이 데일리 점수가 이미 다른
+# 시도로 기록돼 있어 이번 판은 반영되지 않았다는 뜻이다(서버가 처음 성공한 한 번만 남긴다).
+func _on_submit_finished(success: bool, already_submitted: bool) -> void:
+	if _rank_label == null:
+		return
+	if not success:
+		_rank_label.text = "순위 제출에 실패했어요. 기록은 저장됐어요."
+	elif already_submitted:
+		_rank_label.text = "오늘 순위는 이미 기록돼 있어요"
+	else:
+		_rank_label.text = "오늘의 순위에 기록됐어요"
+
 # GameManager.daily_date는 "YYYYMMDD"(UTC 기준). 화면에는 "9월 5일"처럼 보여준다.
-# 값이 비었거나 형식이 이상하면 "오늘"로 물러선다 — 여기서 깨질 이유가 없다.
 func _daily_date_text() -> String:
 	var raw := GameManager.daily_date
 	if raw.length() != 8 or not raw.is_valid_int():
 		return "오늘"
 	return "%d월 %d일" % [int(raw.substr(4, 2)), int(raw.substr(6, 2))]
 
-func _build_history_text() -> String:
-	var difficulty := GameManager.current_difficulty
-	var mode := GameManager.current_mode
-	var stats := StatsManager.get_stats(difficulty, mode)
-	var difficulty_text: String = SettingsManager.difficulty_label(difficulty)
-	var mode_text := "도전" if mode == GameManager.GameMode.CHALLENGE else "일반"
-	var best_seconds: float = stats["best_seconds"]
-	var average_seconds := StatsManager.get_average_seconds(difficulty, mode)
-	return "%s·%s 기록: %d회 완료 / 최고 %s / 평균 %s" % [
-		difficulty_text,
-		mode_text,
-		stats["completions"],
-		UIKit.format_seconds_or_dash(best_seconds),
-		UIKit.format_seconds_or_dash(average_seconds),
-	]
+# ---------- 페이지 넘기기 ----------
 
-# 레이아웃이 한 프레임 정렬을 마친 뒤(call_deferred) 실행해야 카드/제목의 실제
-# 크기를 기준으로 pivot_offset(확대 중심점)을 잡을 수 있다.
+func _layout_pages() -> void:
+	if _pages_clip == null:
+		return
+	var page_size := _pages_clip.size
+	for i in _pages.size():
+		_pages[i].position = Vector2(page_size.x * i, 0)
+		_pages[i].size = page_size
+	if _snap_tween == null or not _snap_tween.is_running():
+		_pages_row.position.x = -page_size.x * _page
+
+func _on_auto_advance() -> void:
+	if not _user_interacted and _page == 0 and is_inside_tree():
+		_go_to_page(1)
+
+func go_to_page(index: int) -> void:
+	_go_to_page(index)
+
+func _go_to_page(index: int) -> void:
+	_page = clampi(index, 0, PAGE_COUNT - 1)
+	if _snap_tween != null:
+		_snap_tween.kill()
+	_snap_tween = create_tween()
+	_snap_tween.tween_property(_pages_row, "position:x", -_pages_clip.size.x * _page, SNAP_SECONDS).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_update_dots()
+
+func _update_dots() -> void:
+	for i in _dots.size():
+		_dots[i].add_theme_stylebox_override("panel", UIKit.panel_style(_colors.accent if i == _page else _colors.grid_line, 999))
+
+# 터치와 마우스를 모두 받되, 한쪽이 다른 쪽을 흉내 낸 이벤트(DEVICE_ID_EMULATION)는 버린다 —
+# 안드로이드에서 터치 한 번이 마우스 이벤트로도 한 번 더 들어와 두 번 처리된다.
+func _on_pages_input(event: InputEvent) -> void:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return
+	var press_x := 0.0
+	var is_press := false
+	var is_release := false
+	if event is InputEventScreenTouch:
+		is_press = (event as InputEventScreenTouch).pressed
+		is_release = not is_press
+		press_x = (event as InputEventScreenTouch).position.x
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		is_press = (event as InputEventMouseButton).pressed
+		is_release = not is_press
+		press_x = (event as InputEventMouseButton).position.x
+	elif event is InputEventScreenDrag or (event is InputEventMouseMotion and _dragging):
+		if _dragging:
+			var x: float = (event as InputEventScreenDrag).position.x if event is InputEventScreenDrag else (event as InputEventMouseMotion).position.x
+			var width := _pages_clip.size.x
+			_pages_row.position.x = clampf(_row_start_x + (x - _drag_start_x), -width * (PAGE_COUNT - 1), 0.0)
+		return
+
+	if is_press:
+		_user_interacted = true
+		_dragging = true
+		_drag_start_x = press_x
+		if _snap_tween != null:
+			_snap_tween.kill()
+		_row_start_x = _pages_row.position.x
+	elif is_release and _dragging:
+		_dragging = false
+		var dx := press_x - _drag_start_x
+		var threshold := _pages_clip.size.x * SWIPE_THRESHOLD_RATIO
+		var target := _page
+		if dx <= -threshold:
+			target = _page + 1
+		elif dx >= threshold:
+			target = _page - 1
+		_go_to_page(target)
+
+# ---------- 진입 애니메이션 · 이동 ----------
+
 func _play_intro() -> void:
-	_card.pivot_offset = _card.size / 2.0
-	_title.pivot_offset = _title.size / 2.0
+	_pages_clip.modulate.a = 0.0
+	var tween := create_tween()
+	tween.tween_property(_pages_clip, "modulate:a", 1.0, 0.25)
 
-	var bg_tween := create_tween()
-	bg_tween.tween_property(_background, "modulate:a", 1.0, 0.2)
-
-	var card_tween := create_tween()
-	card_tween.set_parallel(true)
-	card_tween.tween_property(_card, "modulate:a", 1.0, 0.3)
-	card_tween.tween_property(_card, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-
-	var title_tween := create_tween()
-	title_tween.tween_interval(0.25)
-	title_tween.tween_property(_title, "scale", Vector2(1.12, 1.12), 0.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	title_tween.tween_property(_title, "scale", Vector2.ONE, 0.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-
-	for i in _stagger_items.size():
-		var item: Control = _stagger_items[i]
-		var target_y := item.position.y
-		item.modulate.a = 0.0
-		item.position.y = target_y + 12.0
-		var item_tween := create_tween()
-		item_tween.set_parallel(true)
-		item_tween.tween_property(item, "modulate:a", 1.0, 0.25).set_delay(0.35 + i * 0.08)
-		item_tween.tween_property(item, "position:y", target_y, 0.25).set_delay(0.35 + i * 0.08).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-
-	var button_tween := create_tween()
-	button_tween.tween_interval(BUTTON_DELAY_SECONDS)
-	button_tween.tween_callback(func() -> void: _back_button.disabled = false)
-	button_tween.tween_property(_back_button, "modulate:a", 1.0, 0.3)
+func _on_view_leaderboard_pressed() -> void:
+	get_tree().change_scene_to_file(LEADERBOARD_SCENE)
 
 func _on_back_to_main_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)

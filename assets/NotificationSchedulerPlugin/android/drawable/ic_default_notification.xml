@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 알림 표시줄 작은 아이콘. 안드로이드는 흰색 실루엣 + 투명 배경만 쓴다(색은 무시된다).
+     NotificationSchedulerPlugin이 내보내기 때 이 폴더를 android/build/res로 복사한다.
+     파일 이름은 플러그인 기본값(ic_default_notification)과 같아야 한다. 모자이크 칸 다섯 개. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,3h5v5h-5z M16,3h5v5h-5z M9.5,9.5h5v5h-5z M3,16h5v5h-5z M16,16h5v5h-5z" />
+</vector>

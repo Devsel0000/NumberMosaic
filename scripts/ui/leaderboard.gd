@@ -252,10 +252,10 @@ func _build_entry_list(entries: Array) -> VBoxContainer:
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
 
-	var my_uid: String = SettingsManager.uid
+	# 서버는 다른 사람의 uid를 보내지 않는다(entry_id와 is_me만). 내 기록인지도 서버가 판단한다.
 	var me_in_top := false
 	for entry in entries:
-		var is_me: bool = entry.get("uid", "") == my_uid
+		var is_me: bool = bool(entry.get("is_me", false))
 		if is_me:
 			me_in_top = true
 		vbox.add_child(_build_entry_row(entry, is_me))
@@ -350,7 +350,7 @@ func _build_entry_row(entry: Dictionary, is_me: bool) -> PanelContainer:
 		report_button.add_theme_font_size_override("font_size", 11)
 		# 크기를 안 주면 글자(11px)에 딱 붙어 손끝으로 누르기 어렵다.
 		report_button.custom_minimum_size = Vector2(UIKit.MIN_TOUCH, UIKit.MIN_TOUCH)
-		report_button.pressed.connect(_on_report_pressed.bind(String(entry.get("uid", ""))))
+		report_button.pressed.connect(_on_report_pressed.bind(String(entry.get("entry_id", ""))))
 		row.add_child(report_button)
 
 	return panel
@@ -364,11 +364,13 @@ func _on_date_tab_selected(index: int) -> void:
 		_update_tab_styles()
 	_refresh_data()
 
-func _on_report_pressed(target_uid: String) -> void:
-	if target_uid == "":
+# 신고는 entry_id로 보낸다. 앱은 상대의 uid를 모르지만 서버가 원래 uid를 찾아 기록하므로
+# 제재(닉네임 잠금)는 예전과 똑같이 uid 단위로 할 수 있다.
+func _on_report_pressed(entry_id: String) -> void:
+	if entry_id == "":
 		return
 	var tab := _selected_tab()
-	LeaderboardClient.report_nickname(target_uid, tab["date"])
+	LeaderboardClient.report_nickname(entry_id, tab["date"])
 
 func _on_report_finished(success: bool) -> void:
 	_show_toast("신고했어요. 확인 후 조치할게요." if success else "신고에 실패했어요. 다시 시도해주세요.")

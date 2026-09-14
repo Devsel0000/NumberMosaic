@@ -1,0 +1,17 @@
+{
+  "artboards": [
+    { "file": "CurrentComplete.dc.html", "title": "퍼즐 완료 · 지금", "x": 0, "y": 0, "w": 384, "h": 683 },
+    { "file": "Main.dc.html", "title": "퍼즐 완료 A · 정돈된 카드", "x": 480, "y": 0, "w": 384, "h": 683 },
+    { "file": "CompleteBoard.dc.html", "title": "퍼즐 완료 B · 완성한 판 보여주기", "x": 960, "y": 0, "w": 384, "h": 683 },
+    { "file": "CompleteRecord.dc.html", "title": "퍼즐 완료 C · 내 기록과 비교", "x": 1440, "y": 0, "w": 384, "h": 683 },
+    { "file": "CurrentGameOver.dc.html", "title": "게임 오버 · 지금", "x": 0, "y": 843, "w": 384, "h": 683 },
+    { "file": "GameOverCard.dc.html", "title": "게임 오버 A · 정돈된 카드", "x": 480, "y": 843, "w": 384, "h": 683 },
+    { "file": "GameOverBoard.dc.html", "title": "게임 오버 B · 어디서 멈췄는지", "x": 960, "y": 843, "w": 384, "h": 683 },
+    { "file": "GameOverSheet.dc.html", "title": "게임 오버 C · 판 위에 시트", "x": 1440, "y": 843, "w": 384, "h": 683 }
+  ],
+  "annotations": [
+    { "id": "note-complete", "x": 0, "y": -150, "w": 1824, "text": "퍼즐 완료 — 맨 왼쪽이 지금 화면(코드 값 그대로). A는 같은 카드 구조를 정리하고 토스트로 흘러가던 픽 획득·순위 기록을 화면 안으로 옮김. B는 방금 완성한 판을 주인공으로. C는 시간과 내 기록 비교를 주인공으로." },
+    { "id": "note-gameover", "x": 0, "y": 700, "w": 1824, "text": "게임 오버 — A는 실수 5칸과 '이어하기가 실제로 무엇을 하는지'(실수 3/5로 돌아감)를 버튼에 적음. B는 어디까지 풀었고 어디서 틀렸는지 보여줌. C는 판을 그대로 둔 채 아래에서 시트를 올려 맥락을 유지." }
+  ],
+  "launch": { "view": "canvas" }
+}

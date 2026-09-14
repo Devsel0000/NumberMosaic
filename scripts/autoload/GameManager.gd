@@ -27,6 +27,9 @@ var mistake_limit: int = 5
 # 순이라 등수 자체는 안 바뀌지만, 표시되는 숫자가 사실과 달랐다.
 # 이제 제출·기록에는 이 누적값을 쓴다.
 var total_mistakes: int = 0
+# 이 판에서 틀렸던 칸들(게임 오버 화면이 판 위에 표시한다). 실행취소나 이어하기로도
+# 지우지 않는다 — "어디서 틀렸는지"의 기록이라서다. 같은 칸을 두 번 틀려도 한 번만 담는다.
+var mistake_cells: Array[Vector2i] = []
 var elapsed_seconds: float = 0.0
 
 # 데일리 퍼즐 여부와 그 판이 속한 날짜("YYYYMMDD", UTC). 리더보드 제출은 "지금
@@ -92,6 +95,7 @@ func begin_new_game(
 	daily_date = p_daily_date
 	mistake_count = 0
 	total_mistakes = 0
+	mistake_cells.clear()
 	elapsed_seconds = 0.0
 	_undo_stack.clear()
 	current_puzzle = null
@@ -141,6 +145,7 @@ func _reset_progress() -> void:
 			current_puzzle.memo_colors[y][x] = -1
 	mistake_count = 0
 	total_mistakes = 0
+	mistake_cells.clear()
 	elapsed_seconds = 0.0
 	_undo_stack.clear()
 
@@ -240,6 +245,9 @@ func undo() -> Vector2i:
 func _register_mistake(x: int, y: int) -> void:
 	mistake_count += 1
 	total_mistakes += 1
+	var cell := Vector2i(x, y)
+	if not mistake_cells.has(cell):
+		mistake_cells.append(cell)
 	mistake_made.emit(mistake_count, x, y)
 	if mistake_count >= mistake_limit:
 		game_over.emit(mistake_count)

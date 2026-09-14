@@ -42,6 +42,10 @@
   진행 중 퍼즐. 서버 작업이 필요 없어 싸다.
   - 단, **통계를 나중에 자랑거리(업적 등)로 쓸 생각이면** 그때 D1로 올려야 한다.
     지금은 순수 개인 기록이라 Snapshot으로 충분하다.
+  - `[2026-09-14]` **통계는 D1 `player_stats`로 올렸다**(소유자 요청 — 재설치해도 남게).
+    Snapshot을 안 기다린 이유: 크기가 작고(4KB 이하), 인증 키가 붙은 뒤라 남이 쓸 수 없다.
+    여전히 자기 신고 값이라 **순위·보상에는 쓰지 않는다.** 충돌 요약의 `clears`/
+    `best_seconds`도 이제 이 표 기준이다(없으면 최근 8일 점수로 대신 센다).
 
 ## 4. 서버 설계
 
@@ -131,7 +135,8 @@ CREATE INDEX IF NOT EXISTS idx_linked_devices_account
 
 - shop: `pix_balances`, `owned_items`, `ad_removal`, `daily_rewards`, `ad_rewards`,
   `purchases`, `pix_spends`, `used_reward_tokens`
-- leaderboard: `scores`, `used_daily_tokens`, `reports`(`reporter_uid`/`target_uid`)
+- leaderboard: `scores`, `used_daily_tokens`, `reports`(`reporter_uid`/`target_uid`),
+  `player_stats`(2026-09-14)
 
 `scores`에는 `UNIQUE(uid, puzzle_date, difficulty)`가 걸려 있어 입양 시 충돌할 수 있다.
 **입양은 계정에 데이터가 없을 때만 하므로 충돌이 날 수 없지만**, 방어적으로

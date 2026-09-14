@@ -1,8 +1,12 @@
 extends Node
 
-# 데일리 퍼즐 리더보드 + 데일리 시드 API 클라이언트 (backend/leaderboard/README.md 참고).
-# BASE_URL이 비어있으면(백엔드 미배포 상태) 조용히 아무 것도 하지 않는다 —
-# 상점의 "결제 백엔드 없음"과 같은 태도: 안 되는 걸 되는 척하지 않는다.
+# 데일리 퍼즐 리더보드 + 데일리 시드 + 개인 기록 API 클라이언트
+# (backend/leaderboard/README.md 참고). BASE_URL이 비어있으면(백엔드 미배포 상태)
+# 조용히 아무 것도 하지 않는다 — 안 되는 걸 되는 척하지 않는다.
+#
+# ⚠️ 모든 요청은 인증 키를 붙여 보낸다(ShopClient.ensure_auth / auth_headers). 키 발급은
+# 상점 워커가 맡고, 이 워커는 같은 비밀값으로 키를 검증만 한다. 예전엔 uid 하나만 알면
+# 남의 이름으로 점수·신고를 보낼 수 있었다 — 키 없이 보내도록 되돌리지 말 것.
 
 signal scores_fetched(result: Dictionary)
 signal fetch_failed
@@ -15,6 +19,12 @@ signal report_finished(success: bool)
 # info = {date, difficulty, grid_size, clue_reveal_ratio, seed}
 signal daily_fetched(info: Dictionary)
 signal daily_fetch_failed
+# 서버에 저장된 개인 기록. 아직 한 번도 올린 적이 없으면 빈 Dictionary.
+# 모양은 StatsManager.to_server_dict()와 같다.
+signal stats_fetched(stats: Dictionary)
+signal stats_fetch_failed
+# 올린 기록을 서버가 기존 기록과 합친 결과(StatsManager가 로컬에 다시 반영한다).
+signal stats_uploaded(merged: Dictionary)
 
 const BASE_URL := "https://mosaic-leaderboard.chzzkdevsel.workers.dev"
 const TIMEOUT_SECONDS := 8.0
@@ -23,7 +33,7 @@ const RESULT_LIMIT := 50
 # 무한히 늘 수 있는데, 그 값을 그대로 보내면 400으로 제출 자체가 실패한다.
 const MAX_SUBMITTED_MISTAKES := 99
 
-# 데일리 퍼즐의 시드/난이도/격자 크기는 이제 서버가 정한다(GET /daily). 예전엔
+# 데일리 퍼즐의 시드/난이도/격자 크기는 서버가 정한다(GET /daily). 예전엔
 # 클라이언트가 날짜에서 직접 시드(YYYYMMDD)를 만들었는데, 그러면
 #   - 시드가 뻔해서 내일 판을 미리 풀어두고 0초에 제출할 수 있었고,
 #   - 난이도 규칙을 클라이언트에서 바꾸면 사람마다 다른 판을 풀게 됐다.
@@ -38,11 +48,16 @@ var _token_date: String = ""
 func is_configured() -> bool:
 	return BASE_URL != ""
 
+func _json_headers() -> PackedStringArray:
+	var headers := ShopClient.auth_headers()
+	headers.append("Content-Type: application/json")
+	return headers
+
 # 데일리 퍼즐을 시작하기 직전에 호출한다. 성공하면 daily_fetched, 실패하면
 # daily_fetch_failed. 서버 값을 못 받으면 데일리를 시작하지 않는다 — 로컬에서
 # 임의 시드로 만든 판은 남들이 푼 판과 다르므로 순위 비교가 무의미하기 때문.
 func fetch_daily(date_str: String = "") -> void:
-	if not is_configured():
+	if not is_configured() or not await ShopClient.ensure_auth():
 		daily_fetch_failed.emit()
 		return
 	var effective_date := date_str if date_str != "" else _today_string()
@@ -51,7 +66,7 @@ func fetch_daily(date_str: String = "") -> void:
 	request.timeout = TIMEOUT_SECONDS
 	add_child(request)
 	request.request_completed.connect(_on_daily_completed.bind(request))
-	var err := request.request(url)
+	var err := request.request(url, ShopClient.auth_headers())
 	if err != OK:
 		request.queue_free()
 		daily_fetch_failed.emit()
@@ -66,7 +81,7 @@ func _on_daily_completed(result: int, response_code: int, _headers: PackedString
 		daily_fetch_failed.emit()
 		return
 	var data: Dictionary = parser.data
-	for key in ["date", "difficulty", "grid_size", "clue_reveal_ratio", "seed"]:
+	for key: String in ["date", "difficulty", "grid_size", "clue_reveal_ratio", "seed"]:
 		if not data.has(key):
 			daily_fetch_failed.emit()
 			return
@@ -92,7 +107,7 @@ func _on_daily_completed(result: int, response_code: int, _headers: PackedString
 # puzzle_date는 "지금 날짜"가 아니라 그 판이 속한 데일리 날짜를 넘겨야 한다 —
 # UTC 자정을 걸쳐서 푼 경우 지금 날짜로 보내면 토큰과 안 맞아 제출이 거부된다.
 func submit_score(puzzle_date: String, elapsed_seconds: float, mistake_count: int) -> void:
-	if not is_configured():
+	if not is_configured() or not await ShopClient.ensure_auth():
 		submit_finished.emit(false, false)
 		return
 	# 내 기록이 올라가면 이 날짜 순위는 확실히 바뀐다. 캐시를 미리 버려서
@@ -100,9 +115,9 @@ func submit_score(puzzle_date: String, elapsed_seconds: float, mistake_count: in
 	_invalidate_scores_cache(puzzle_date)
 	if _token == "" or _token_date != puzzle_date:
 		# 캐시된 토큰이 없다 — 보통 앱을 껐다 켜서 저장된 데일리 판을 이어간
-		# 경우다(LeaderboardClient는 토큰을 세이브 파일에 저장하지 않고
-		# 메모리에만 들고 있음). 이 날짜로 토큰을 다시 받아본다 — 시드는
-		# 날짜에서 결정론적으로 유도되므로 새 토큰도 똑같은 판을 가리킨다.
+		# 경우다(토큰은 세이브 파일에 저장하지 않고 메모리에만 들고 있음). 이 날짜로
+		# 토큰을 다시 받아본다 — 시드는 날짜에서 결정론적으로 유도되므로 새 토큰도
+		# 똑같은 판을 가리킨다.
 		if not await _refetch_token_for(puzzle_date):
 			submit_finished.emit(false, false)
 			return
@@ -123,20 +138,14 @@ func submit_score(puzzle_date: String, elapsed_seconds: float, mistake_count: in
 	request.timeout = TIMEOUT_SECONDS
 	add_child(request)
 	request.request_completed.connect(_on_submit_completed.bind(request))
-	var err := request.request(
-		BASE_URL + "/scores",
-		["Content-Type: application/json"],
-		HTTPClient.METHOD_POST,
-		JSON.stringify(body)
-	)
+	var err := request.request(BASE_URL + "/scores", _json_headers(), HTTPClient.METHOD_POST, JSON.stringify(body))
 	if err != OK:
 		submit_finished.emit(false, false)
 		request.queue_free()
 
 # fetch_daily()를 호출해 완료될 때까지 기다리고, 그 결과로 puzzle_date에 맞는
 # 토큰이 실제로 준비됐는지 돌려준다. 공개 daily_fetched/daily_fetch_failed
-# 시그널을 그대로 재사용한다 — main.gd 등 다른 화면이 이 시점에 그 시그널을
-# 듣고 있어도(이론상 씬이 이미 바뀌어 연결이 끊겨 있지만) 부작용 없이 안전하다.
+# 시그널을 그대로 재사용한다.
 #
 # ⚠️ 결과는 Dictionary에 담는다. GDScript 람다는 바깥 지역변수를 **값으로**
 # 캡처해서, 예전처럼 `var done := false`를 람다 안에서 true로 바꿔도 바깥의
@@ -161,28 +170,26 @@ func _refetch_token_for(puzzle_date: String) -> bool:
 	daily_fetch_failed.disconnect(on_fail)
 	return bool(result["ok"]) and _token_date == puzzle_date
 
-# 신고엔 토큰이 필요 없다 — 순위 조작과 달리 남에게 손해를 끼치는 게 아니라
-# 그냥 "이 닉네임 좀 봐주세요"라는 제보라서, 아무나 눌러도 상관없다.
-# (서버가 reporter+target+날짜로 중복 제거하므로 연타해도 한 줄만 쌓인다.)
-func report_nickname(target_uid: String, puzzle_date: String) -> void:
-	if not is_configured():
+# 순위 항목 신고. entry_id는 GET /scores가 준 불투명한 값이다.
+#
+# ⚠️ 앱은 다른 사람의 uid를 받지도 보여주지도 않는다. 예전엔 순위 응답에 모두의 uid가
+# 그대로 실려 있었고, uid만 알면 그 사람의 픽을 쓸 수 있었다. 제재는 uid 단위로 해야
+# 하므로, 서버가 entry_id를 원래 uid로 되돌려 reports 표에 그대로 기록한다(앱에만 안 보일
+# 뿐 검수에 필요한 정보는 줄지 않는다). uid를 받아오도록 되돌리지 말 것.
+func report_nickname(entry_id: String, puzzle_date: String) -> void:
+	if entry_id == "" or not is_configured() or not await ShopClient.ensure_auth():
 		report_finished.emit(false)
 		return
 	var body := {
 		"reporter_uid": SettingsManager.uid,
-		"target_uid": target_uid,
+		"entry_id": entry_id,
 		"puzzle_date": puzzle_date,
 	}
 	var request := HTTPRequest.new()
 	request.timeout = TIMEOUT_SECONDS
 	add_child(request)
 	request.request_completed.connect(_on_report_completed.bind(request))
-	var err := request.request(
-		BASE_URL + "/report",
-		["Content-Type: application/json"],
-		HTTPClient.METHOD_POST,
-		JSON.stringify(body)
-	)
+	var err := request.request(BASE_URL + "/report", _json_headers(), HTTPClient.METHOD_POST, JSON.stringify(body))
 	if err != OK:
 		report_finished.emit(false)
 		request.queue_free()
@@ -191,7 +198,65 @@ func _on_report_completed(result: int, response_code: int, _headers: PackedStrin
 	request.queue_free()
 	report_finished.emit(result == HTTPRequest.RESULT_SUCCESS and response_code == 200)
 
-# 난이도는 서버가 날짜에서 유도하므로 더 이상 보내지 않는다(응답에는 들어있다).
+# ---------- 개인 기록 ----------
+#
+# 난이도×모드별 완료 횟수·최고·누적 시간과 연속 도전(StatsManager). 기기를 바꿔도
+# 남도록 서버에도 둔다. 합치는 규칙은 서버(mergeStats)와 StatsManager.merge가 같다.
+
+func fetch_stats() -> void:
+	if not is_configured() or not await ShopClient.ensure_auth():
+		stats_fetch_failed.emit()
+		return
+	var url := "%s/stats?uid=%s" % [BASE_URL, SettingsManager.uid.uri_encode()]
+	var request := HTTPRequest.new()
+	request.timeout = TIMEOUT_SECONDS
+	add_child(request)
+	request.request_completed.connect(_on_stats_fetched.bind(request))
+	var err := request.request(url, ShopClient.auth_headers())
+	if err != OK:
+		request.queue_free()
+		stats_fetch_failed.emit()
+
+func _on_stats_fetched(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray, request: HTTPRequest) -> void:
+	request.queue_free()
+	var data: Variant = _parse_ok(result, response_code, body)
+	if data == null:
+		stats_fetch_failed.emit()
+		return
+	var stats: Variant = (data as Dictionary).get("stats")
+	stats_fetched.emit(stats if typeof(stats) == TYPE_DICTIONARY else {})
+
+func upload_stats(stats: Dictionary) -> void:
+	if not is_configured() or not await ShopClient.ensure_auth():
+		return
+	var body := {"uid": SettingsManager.uid, "stats": stats}
+	var request := HTTPRequest.new()
+	request.timeout = TIMEOUT_SECONDS
+	add_child(request)
+	request.request_completed.connect(_on_stats_uploaded.bind(request))
+	var err := request.request(BASE_URL + "/stats", _json_headers(), HTTPClient.METHOD_POST, JSON.stringify(body))
+	if err != OK:
+		request.queue_free()
+
+func _on_stats_uploaded(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray, request: HTTPRequest) -> void:
+	request.queue_free()
+	var data: Variant = _parse_ok(result, response_code, body)
+	if data == null:
+		return  # 다음에 판을 끝낼 때 전체를 다시 올리므로 여기서 재시도하지 않는다.
+	var merged: Variant = (data as Dictionary).get("stats")
+	if typeof(merged) == TYPE_DICTIONARY:
+		stats_uploaded.emit(merged)
+
+func _parse_ok(result: int, response_code: int, body: PackedByteArray) -> Variant:
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+		return null
+	var parser := JSON.new()
+	if parser.parse(body.get_string_from_utf8()) != OK or typeof(parser.data) != TYPE_DICTIONARY:
+		return null
+	return parser.data
+
+# ---------- 순위 조회 ----------
+#
 # 날짜별 순위 결과 캐시. 리더보드 화면은 최근 7일을 탭으로 보여주는데, 탭을
 # 옮길 때마다 조회가 나갔다. **`GET /scores`의 요청 한도는 IP당 60초에 30회**라
 # (backend/leaderboard/wrangler.toml의 RATE_LIMITER_LENIENT) 탭을 오가며 날짜를
@@ -200,11 +265,7 @@ func _on_report_completed(result: int, response_code: int, _headers: PackedStrin
 #
 # 유효시간은 **날짜가 아직 바뀔 수 있는지**로 나뉜다. 서버(handleSubmit)가
 # `withinDateSlop`으로 **오늘 ±1일에만 점수 제출을 받으므로**, 그저께 이전 날짜의
-# 순위는 **아무도 더 올릴 수 없다 = 영원히 안 변한다.** 그런 날짜를 30초마다
-# 다시 묻는 건 순수한 낭비였다.
-#
-# 판정은 읽을 때마다 다시 한다. 시간은 앞으로만 가므로 "바뀔 수 있음 → 없음"
-# 방향으로만 변하고, 그래서 한 번 캐시한 값이 나중에 틀려질 일이 없다.
+# 순위는 **아무도 더 올릴 수 없다 = 영원히 안 변한다.**
 var _scores_cache: Dictionary = {}
 var _scores_cached_at_ms: Dictionary = {}
 # 오늘/어제 — 남들이 계속 올리는 중이라 짧게.
@@ -233,6 +294,10 @@ func _scores_still_changing(date_str: String) -> bool:
 	return absi(day - today) <= 1
 
 # force가 true면 캐시를 무시한다(사용자가 직접 새로고침할 때 등).
+#
+# 응답의 각 항목에는 uid가 없고 entry_id(신고용)와 is_me(내 기록인지)만 있다.
+# 인증 키가 없으면 uid를 보내지 않는다 — 서버가 어차피 무시하고, "내 기록" 없이
+# 순위만 보여주면 된다.
 func fetch_scores(date_str: String = "", force: bool = false) -> void:
 	if not is_configured():
 		fetch_failed.emit()
@@ -246,31 +311,34 @@ func fetch_scores(date_str: String = "", force: bool = false) -> void:
 			# 호출부가 놓친다.
 			scores_fetched.emit.call_deferred(_scores_cache[effective_date])
 			return
-	var url := "%s/scores?date=%s&uid=%s&limit=%d" % [
-		BASE_URL, effective_date, SettingsManager.uid.uri_encode(), RESULT_LIMIT
-	]
+	var authed: bool = await ShopClient.ensure_auth()
+	var url := "%s/scores?date=%s&limit=%d" % [BASE_URL, effective_date, RESULT_LIMIT]
+	var headers := PackedStringArray()
+	if authed:
+		url += "&uid=%s" % SettingsManager.uid.uri_encode()
+		headers = ShopClient.auth_headers()
 	var request := HTTPRequest.new()
 	request.timeout = TIMEOUT_SECONDS
 	add_child(request)
 	request.request_completed.connect(_on_fetch_completed.bind(request))
-	var err := request.request(url)
+	var err := request.request(url, headers)
 	if err != OK:
 		fetch_failed.emit()
 		request.queue_free()
 
-# 내 점수를 올렸으면 그 날짜의 순위는 확실히 바뀌었다. 해당 날짜 캐시만 버려서
-# 다음 조회가 반드시 서버에 묻게 한다(다른 날짜 캐시는 그대로 둔다).
 # 신원(uid)이 바뀌었을 때 uid에 묶인 캐시를 전부 버린다(ShopClient의 같은 이름
 # 함수와 짝). AccountManager가 계정 연결 직후 부른다.
 #
 # 제출 토큰은 서버가 uid를 박아 서명한 1회용 값이라, 기기 uid로 받은 토큰으로는
-# 계정 id로 제출할 수 없다. 순위 목록 캐시도 "내 기록" 표시가 uid 기준이라 버린다.
+# 계정 id로 제출할 수 없다. 순위 목록 캐시도 is_me가 uid 기준이라 버린다.
 func invalidate_identity_caches() -> void:
 	_token = ""
 	_token_date = ""
 	_scores_cache = {}
 	_scores_cached_at_ms = {}
 
+# 내 점수를 올렸으면 그 날짜의 순위는 확실히 바뀌었다. 해당 날짜 캐시만 버려서
+# 다음 조회가 반드시 서버에 묻게 한다(다른 날짜 캐시는 그대로 둔다).
 func _invalidate_scores_cache(date_str: String) -> void:
 	_scores_cache.erase(date_str)
 	_scores_cached_at_ms.erase(date_str)
@@ -289,14 +357,11 @@ func _on_submit_completed(result: int, response_code: int, _headers: PackedStrin
 
 func _on_fetch_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray, request: HTTPRequest) -> void:
 	request.queue_free()
-	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+	var data: Variant = _parse_ok(result, response_code, body)
+	if data == null:
 		fetch_failed.emit()
 		return
-	var parser := JSON.new()
-	if parser.parse(body.get_string_from_utf8()) != OK or typeof(parser.data) != TYPE_DICTIONARY:
-		fetch_failed.emit()
-		return
-	var fetched: Dictionary = parser.data
+	var fetched: Dictionary = data
 	var cache_key := String(fetched.get("date", ""))
 	if cache_key != "":
 		_scores_cache[cache_key] = fetched

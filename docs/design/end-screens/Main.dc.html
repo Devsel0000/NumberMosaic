@@ -1,0 +1,75 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap">
+  <style>
+    body { margin: 0; font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; background: #F7F3EC; }
+    a { color: #CC6B49; } a:hover { color: #A9553A; }
+  </style>
+</helmet>
+<div style="width: 384px; height: 683px; background: #F7F3EC; display: flex; align-items: center; justify-content: center; padding: 0 20px; box-sizing: border-box;">
+  <div style="width: 100%; background: #FFFFFF; border-radius: 22px; padding: 28px 24px 20px; box-sizing: border-box; display: flex; flex-direction: column; align-items: stretch; gap: 16px;">
+    <div style="display: flex; flex-direction: column; align-items: center; gap: 10px;">
+      <div style="width: 56px; height: 56px; border-radius: 999px; background: {{accentTint}}; display: flex; align-items: center; justify-content: center;">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="{{accent}}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+      </div>
+      <div style="font-size: 24px; font-weight: 700; color: #2B2A28; line-height: 1.25;">퍼즐 완성</div>
+      <div style="font-size: 13px; color: #5C574A;">9월 14일 데일리 · 보통 12×12</div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;">
+      <div style="background: #F7F3EC; border-radius: 14px; padding: 12px 6px; display: flex; flex-direction: column; align-items: center; gap: 2px;">
+        <span style="font-size: 20px; font-weight: 700; color: #2B2A28;">04:12</span>
+        <span style="font-size: 11px; color: #5C574A;">완료 시간</span>
+      </div>
+      <div style="background: #F7F3EC; border-radius: 14px; padding: 12px 6px; display: flex; flex-direction: column; align-items: center; gap: 2px;">
+        <span style="font-size: 20px; font-weight: 700; color: #2B2A28;">1회</span>
+        <span style="font-size: 11px; color: #5C574A;">실수</span>
+      </div>
+      <div style="background: #F7F3EC; border-radius: 14px; padding: 12px 6px; display: flex; flex-direction: column; align-items: center; gap: 2px;">
+        <span style="font-size: 20px; font-weight: 700; color: {{accent}};">+10</span>
+        <span style="font-size: 11px; color: #5C574A;">픽 획득</span>
+      </div>
+    </div>
+
+    <div style="border-top: 1px solid #E4DECE; padding-top: 14px; display: flex; flex-direction: column; gap: 8px;">
+      <div style="display: flex; justify-content: space-between; font-size: 13px;">
+        <span style="color: #5C574A;">보통·도전 누적</span>
+        <span style="color: #2B2A28;">12회 완료</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; font-size: 13px;">
+        <span style="color: #5C574A;">최고 / 평균</span>
+        <span style="color: #2B2A28;">03:48 / 05:20</span>
+      </div>
+    </div>
+
+    <div style="display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: #5C574A;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5C574A" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path></svg>
+      <span>오늘의 순위에 기록됐어요</span>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 4px;">
+      <div style="height: 48px; border-radius: 999px; background: {{accent}}; color: #F7F3EC; font-size: 15px; font-weight: 500; display: flex; align-items: center; justify-content: center;">메인으로</div>
+      <div style="height: 44px; border-radius: 999px; color: #2B2A28; font-size: 14px; display: flex; align-items: center; justify-content: center;">순위 보기</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script data-dc-script data-props='{"accent":{"editor":"color","default":"#CC6B49","options":["#CC6B49","#3F6D63","#4A4E69"]}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#CC6B49';
+    const hex = accent.replace('#', '');
+    const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+    return { accent, accentTint: `rgba(${r}, ${g}, ${b}, 0.14)` };
+  }
+}
+</script>
+</body>
+</html>

@@ -55,11 +55,9 @@ var bgm_volume: float = 0.7
 var sfx_volume: float = 0.8
 # 실수했을 때 등 짧은 진동. 기기에 진동 모터가 없으면 켜져 있어도 아무 일 없다.
 var vibration_enabled: bool = true
-# 알림 수신 동의. **지금은 이 값을 저장만 하고 실제로 알림을 보내지 않는다** —
-# 푸시 발송 인프라도, 안드로이드 13+의 POST_NOTIFICATIONS 권한 요청도 아직 없다
-# (플러그인 필요). 폰트/BGM 프리셋과 같은 태도로, 준비되면 이 값을 그대로 쓰면
-# 되도록 자리만 만들어 둔 것이다. 화면 문구도 "받겠다"가 아니라 "준비 중"임을
-# 밝히고 있으니 같이 유지할 것.
+# 데일리 퍼즐 알림 수신 동의. NotificationManager가 이 값을 보고 매일 알림을 예약하거나
+# 지운다(2026-09-14 알림 플러그인 연결 전까지는 저장만 했다). 권한을 거절하면
+# NotificationManager가 false로 되돌린다.
 var notifications_enabled: bool = false
 
 # 저장된 스킨 프리셋 목록. 각 항목은
@@ -97,6 +95,22 @@ var account_id: String = ""
 # (설계 4-3절: "선택은 기록해두고 매번 다시 묻지 않되, 설정에서 언제든 바꿀 수 있게").
 # 설정 화면에서 "연결"을 직접 누르면 풀린다(AccountManager.sign_in).
 var account_link_declined: bool = false
+
+# 서버 요청 인증 키(backend 두 워커의 isAuthorized). 예전엔 uid 하나만 알면 누구든 남의
+# 픽을 쓸 수 있어서 붙였다(CHANGELOG 2026-09-14). 기기 키는 처음 서버를 부를 때 상점
+# 워커 /register로 한 번 받고(ShopClient.ensure_device_auth), 계정 키는 계정 연결에
+# 성공했을 때 서버가 준다(AccountManager).
+#
+# ⚠️ uid와 짝이 맞아야 한다 — 계정 id로 갈아타면 계정 키를 써야 한다(auth_token 참고).
+# ⚠️ 기기 키는 uid당 한 번만 발급된다. 지우면 이 기기 uid로는 다시 받을 수 없으니
+# 저장 파일에서 빼지 말 것.
+var device_auth_token: String = ""
+var account_auth_token: String = ""
+
+# 서버에 실제로 붙여 보내는 키. uid와 같은 규칙(계정이 있으면 계정 것).
+var auth_token: String:
+	get:
+		return account_auth_token if account_id != "" else device_auth_token
 
 # 서버에 실제로 보내는 식별자. 연결됐으면 계정 것, 아니면 기기 것.
 #
@@ -255,6 +269,8 @@ func save_settings() -> void:
 	config.set_value("profile", "device_uid", device_uid)
 	config.set_value("profile", "account_id", account_id)
 	config.set_value("profile", "account_link_declined", account_link_declined)
+	config.set_value("auth", "device_auth_token", device_auth_token)
+	config.set_value("auth", "account_auth_token", account_auth_token)
 	# 옛 키를 계속 같이 쓴다. 지우면 이 버전을 한 번 켠 뒤 예전 빌드로 되돌렸을 때
 	# uid를 못 찾아 새로 발급하고, 그 사용자의 서버 데이터가 통째로 끊긴다.
 	# 한 줄이면 그 사고를 막는다 — 지우지 말 것.
@@ -297,3 +313,5 @@ func load_settings() -> void:
 		device_uid = config.get_value("profile", "uid", "")
 	account_id = config.get_value("profile", "account_id", account_id)
 	account_link_declined = config.get_value("profile", "account_link_declined", account_link_declined)
+	device_auth_token = String(config.get_value("auth", "device_auth_token", ""))
+	account_auth_token = String(config.get_value("auth", "account_auth_token", ""))

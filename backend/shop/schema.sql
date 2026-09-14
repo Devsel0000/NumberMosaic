@@ -114,3 +114,14 @@ CREATE TABLE IF NOT EXISTS linked_devices (
 
 CREATE INDEX IF NOT EXISTS idx_linked_devices_account
   ON linked_devices(account_id);
+
+-- ---------- 요청 인증: 기기 uid 등록 (2026-09-14) ----------
+--
+-- POST /register가 기기 uid의 인증 키를 **처음 한 번만** 발급하기 위한 표.
+-- 키 자체는 저장하지 않는다(HMAC이라 매번 계산) — "이미 발급했는가"만 기록한다.
+-- ⚠️ 지우지 말 것(보관 기간 정리 대상 아님). 지우면 uid를 아는 누구나 그 uid의 키를
+-- 다시 받아갈 수 있다. tools/backend-check.sh가 정리 작업이 이 표를 건드리면 실패한다.
+CREATE TABLE IF NOT EXISTS registered_uids (
+  uid           TEXT PRIMARY KEY,
+  registered_at INTEGER NOT NULL
+);

@@ -1,0 +1,79 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap">
+  <style>
+    body { margin: 0; font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; background: #F7F3EC; }
+    a { color: #CC6B49; } a:hover { color: #A9553A; }
+  </style>
+</helmet>
+<div style="width: 384px; height: 683px; background: #F7F3EC; box-sizing: border-box; position: relative; overflow: hidden;">
+  <div style="position: absolute; left: 0; top: 0; width: 384px; height: 683px; display: flex; flex-direction: column; gap: 14px; padding: 24px 0 0; box-sizing: border-box;">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 18px;">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2B2A28" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>
+      <span style="background: #FFFFFF; border-radius: 999px; padding: 6px 14px; font-size: 13px; color: #2B2A28;">보통 12×12 (도전)</span>
+      <span style="font-size: 17px; color: #2B2A28; font-variant-numeric: tabular-nums;">06:31</span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; padding: 0 6px;">
+      <sc-for list="{{cells}}" as="cell" hint-placeholder-count="144">
+        <div style="{{cell.style}}"></div>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="position: absolute; left: 0; top: 0; width: 384px; height: 683px; background: rgba(43, 42, 40, 0.42);"></div>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; background: #FFFFFF; border-radius: 24px 24px 0 0; padding: 12px 20px 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px;">
+    <div style="width: 40px; height: 4px; border-radius: 999px; background: #E4DECE; align-self: center;"></div>
+    <div style="display: flex; align-items: center; gap: 12px;">
+      <div style="width: 44px; height: 44px; border-radius: 999px; background: rgba(201, 79, 79, 0.12); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#C94F4F" stroke-width="2.4" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"></path></svg>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 2px;">
+        <span style="font-size: 18px; font-weight: 700; color: #2B2A28;">게임 오버</span>
+        <span style="font-size: 13px; color: #5C574A;">실수 5회 · 판은 그대로 남아 있어요</span>
+      </div>
+    </div>
+    <div style="height: 52px; border-radius: 999px; background: {{accent}}; color: #F7F3EC; display: flex; flex-direction: column; align-items: center; justify-content: center;">
+      <span style="font-size: 15px; font-weight: 500; line-height: 1.2;">광고 보고 이어하기</span>
+      <span style="font-size: 11px; opacity: 0.9; line-height: 1.3;">실수 3/5로 돌아가요</span>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
+      <div style="height: 44px; border-radius: 999px; background: #FFFFFF; border: 1px solid #E4DECE; color: #2B2A28; font-size: 14px; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">포기하기</div>
+      <div style="height: 44px; border-radius: 999px; background: #FFFFFF; border: 1px solid #E4DECE; color: #2B2A28; font-size: 14px; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">재시도</div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script data-dc-script data-props='{"accent":{"editor":"color","default":"#CC6B49","options":["#CC6B49","#3F6D63","#4A4E69"]},"$preview":{"width":384,"height":683}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = this.props.accent ?? '#CC6B49';
+    let s = 6031;
+    const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 1000) / 1000; };
+    const base = 'aspect-ratio: 1 / 1; border-radius: 4px;';
+    const cells = [];
+    for (let i = 0; i < 144; i++) {
+      const row = Math.floor(i / 12);
+      const v = rnd();
+      const progress = row < 5 ? 0.85 : row < 8 ? 0.45 : 0.12;
+      let style;
+      if (v < progress) {
+        style = base + (rnd() < 0.5 ? ' background: #2B2A28;' : ' background: #FFFFFF;');
+      } else {
+        style = base + ' background: #EAE3D3;';
+      }
+      cells.push({ style });
+    }
+    return { accent, cells };
+  }
+}
+</script>
+</body>
+</html>

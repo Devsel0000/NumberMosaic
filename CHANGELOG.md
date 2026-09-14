@@ -80,8 +80,14 @@
 - [x] ~~생성 중 새 게임 시 메인 스레드 멈춤~~ → 이전 스레드를 기다리지 않고 나중에 거둔다.
 - [x] ~~`_refetch_token_for()` 연결 누수~~ → 그리고 그 밑에 있던 **무한 대기**(람다 값
       캡처)까지 같이 고쳤다.
-- [ ] 낱개 "테라코타" 채우기색은 여전히 클루 글자 대비 **3.49**(기준 4.5 미달).
-      색값을 바꾸면 이미 고른 사용자에게 영향이 있어 보류 중 — **결정 필요.**
+- [x] ~~낱개 "테라코타" 채우기색은 여전히 클루 글자 대비 **3.49**(기준 4.5 미달)~~ →
+      2026-09-14 소유자 결정으로 `#CC6B49` → `#B05537`(대비 **4.78**). id는 그대로.
+- [ ] 🔴 **서버 재배포 — 인증이 붙은 서버를 올리기 전엔 새 앱이 온라인 기능을 못 쓴다.**
+      두 워커에 같은 값으로 `AUTH_HMAC_SECRET` → 둘 다 `npm run db:init` → 둘 다 deploy
+      (`backend/shop/README.md` "배포 순서"). 로컬 wrangler로는 28건 통과, **실서버 미검증.**
+- [ ] **Godot 4.7.2 템플릿 설치** — 에디터에서 4.7.2 내보내기 템플릿 + 안드로이드 빌드
+      템플릿 재설치(`android/.build_version`이 아직 4.6.1). AdMob 플러그인은 4.7.2용
+      `android-template-v4.7.2.zip`(poingstudios v5.0.0 릴리스)이 따로 필요하다.
 
 ### C. 실기에서만 확인 가능 — 데스크톱에서는 검증 불가
 
@@ -129,7 +135,9 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 
 ### E. 미완성 기능 — "되는 척"하고 있지는 않은 것들
 
-- [ ] **알림이 실제로 발송되지 않는다.** 설정의 "알림 받기"는 값만 저장한다 — 푸시
+- [x] ~~**알림이 실제로 발송되지 않는다.**~~ → 2026-09-14 NotificationScheduler 플러그인
+      v6.0으로 매일 09:00 기기 예약 알림. **실기 미검증**(권한 요청·발송·아이콘).
+      아래는 당시 기록. 설정의 "알림 받기"는 값만 저장한다 — 푸시
       인프라와 안드로이드 13+ `POST_NOTIFICATIONS` 권한 요청이 붙어야 동작한다.
       (화면 문구가 "준비 중"이라고 밝히고 있으므로 거짓말은 아니다.)
       `[2026-09-14]` 푸시 서버 없이 기기 자체 예약 알림으로도 되지만, Godot에 내장 API가
@@ -150,7 +158,7 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
       옛 세이브 복구 + 생성 스레드, 2026-09-11) + `PuzzleSolver` 손으로 만든 판 6건·크기별
       생성 시간 + `tools/backend-check.sh`(워커 문법 + 정리 cron)(둘 다 2026-09-14).
       남은 것: CI에 붙이기 — 비공개 저장소라 GitHub Actions가 분 단위로 과금된다(월 무료분
-      있음). **결정 필요.**
+      있음). `[2026-09-14]` **소유자 결정: 일단 보류.**
 - [x] ~~D1 테이블 정리 작업이 없다~~ → 2026-09-14 두 워커에 하루 한 번 cron.
       점수 8일(리더보드 7일 탭 + 날짜 경계), 사용한 토큰 48시간, 처리 끝난 신고 30일,
       일일·광고 보상 흔적 3일. **`pix_spends`·`purchases` 등 돈이 걸린 기록은 지우지 않는다**
@@ -161,10 +169,11 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
       → 2026-09-14 뼈대/내용 분리.
 - [x] ~~목업 갱신~~ → 2026-09-14 목업은 당시 기록으로 두고 현재 화면을 `docs/design/screens/`에
       렌더링해 넣었다([docs/design/README.md](./docs/design/README.md)).
-- [ ] **게임오버/퍼즐완료 화면 추가 다듬기** — 진입 애니메이션은 붙어 있다.
-      레이아웃·톤의 구체적인 방향이 정해지면 반영. `[2026-09-14]` 방향 결정 필요.
+- [x] ~~**게임오버/퍼즐완료 화면 추가 다듬기**~~ → 2026-09-14 시안 8개 중 완료=B→C 두 장,
+      게임오버=B로 재작성. **스와이프는 실제 터치로 미검증.**
 
-- [~] **`_hide_clues()` 성능** — 2026-09-14 데스크톱 실측(단서 비율 0.25, 3회 평균):
+- [x] ~~**`_hide_clues()` 성능**~~ → 2026-09-14 생성기를 "처음부터 풀리게" 새로 짜서 20×20
+      152ms(데스크톱). 아래는 당시 기록. 2026-09-14 데스크톱 실측(단서 비율 0.25, 3회 평균):
       12×12 약 0.3~0.5초, 16×16 약 0.9~1.5초, **20×20 약 2.5~2.9초**. 폰은 이보다 몇 배
       느리므로 **20×20은 실기에서 수 초 이상 로딩이 걸릴 수 있다**(로딩 화면은 있다).
       실기에서 재볼 것. 느리면 이 함수가 먼저 의심 대상이다.
@@ -180,6 +189,8 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
       `assets/sounds/raw/`(98MB)는 의도적으로 `.gitignore` 대상이라 GitHub에 없다.
       텍스처·음원을 다시 굽는 데 필요한 파일이므로 **별도 백업**을 권한다.
       `[2026-09-14]` 어디에 둘지(외장 디스크·클라우드)는 사람이 정해야 한다.
+      `[2026-09-14]` **소유자 결정: 백업하지 않는다.** 이 PC를 잃으면 원본에서 다시 굽는
+      건 불가능하고, 저장소에 든 결과물(텍스처·mp3)만 남는다는 걸 감수한 결정.
 - [ ] **`raw/`의 Solti 베토벤 교향곡 3번 4개를 쓸지 결정해야 한다.** 1959년 상용 음반
       (Wiener Philharmoniker) 리핑본이라 같은 폴더의 CC PDM 라이선스는 적용되지 않지만,
       **음반 저작인접권 자체는 EU·한국에서 이미 만료됐을 가능성이 높다**(미국은 2067년까지
@@ -192,6 +203,96 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 ---
 
 ## 미출시 (작업 중)
+
+**2026-09-14 · 요청 인증 + uid 숨김, 개인 기록 서버 저장, 알림, 종료 화면 재작성, 생성기 재작성**
+
+결정(2026-09-14, 소유자): 보안 A(순위 응답에서 uid 숨김)+B(uid 요청에 인증 키) 진행 /
+신고는 uid를 서버에 올리되 앱엔 안 보이게 / 개인 기록은 서버에 / 알림 플러그인 설치 /
+Godot 4.7.2로 통일 / CI 보류 / 완료 화면 B→C, 게임오버 B / 테라코타 색 변경 / 생성기는
+"만들고 검증"이 아니라 "처음부터 조건에 맞춰" / 원본 자산 백업 안 함.
+
+- **[backend/shop/src/index.js](./backend/shop/src/index.js)** — ⚠️ **요청 인증.** 예전엔
+  uid만 알면 누구 요청이든 통과했는데, 리더보드 응답이 순위에 오른 모두의 uid를 내보내서
+  남의 픽을 쓸 수 있었다(`/purchase-item`, `/spend-pix`). uid를 받는 8개 라우트와
+  `/link-account`(기기 uid)에 `Authorization: Bearer` 검사. 키는 무상태
+  `HMAC(AUTH_HMAC_SECRET, "auth:v1:"+uid)`라 두 워커가 같은 비밀값만 가지면 된다.
+  `POST /register`(uid당 한 번, 두 번째는 409 — 남의 uid로 키를 받아가지 못하게) 신설.
+  `/link-account` 성공 응답에 계정 키 `auth_token`. 비밀값이 없으면 401이 아니라
+  `503 auth_unconfigured`(설정 문제와 잘못된 키 구분). **키 없이 받도록 되돌리지 말 것.
+  `AUTH_HMAC_SECRET`을 바꾸지 말 것**(등록된 기기가 키를 다시 받을 길이 없다).
+- **`backend/shop/schema.sql`** — `registered_uids` 표. 지우면 누구나 남의 uid를 다시 등록할
+  수 있으므로 정리 대상 아님(`cron_test.mjs`가 막는다).
+- **[backend/leaderboard/src/index.js](./backend/leaderboard/src/index.js)**
+  - 같은 인증을 `/daily` `POST /scores` `/report` `/stats` `/link-account`에.
+  - ⚠️ **`GET /scores` 응답에서 uid 제거** → 날짜별 `entry_id`(HMAC 22자) + `is_me`. `me`는
+    키가 맞을 때만. **uid를 다시 싣지 말 것.**
+  - `/report`는 `target_uid` 대신 `entry_id`를 받고 서버가 그 날짜 점수에서 원래 uid를 찾아
+    `reports.target_uid`에 기록한다 — 제재(`nickname_locks`)는 여전히 uid 단위로 된다.
+    자기 자신 신고는 400, 못 찾으면 404.
+  - **개인 기록 `GET/POST /stats`** + `player_stats` 표. POST는 저장값과 합쳐서 저장
+    (`mergeStats`: 칸마다 완료 많은 쪽, 최고는 빠른 쪽, 연속은 늦은 날짜 쪽). 더하지 않는
+    이유는 재시도·재설치로 같은 기록이 두 번 올라와도 부풀지 않게. 4KB 상한.
+  - 충돌 요약(`clears`/`best_seconds`)이 `player_stats`를 먼저 본다(없으면 최근 점수).
+    데이터 유무·입양에도 `player_stats` 포함.
+  - 머리 주석의 라우트 목록 갱신(`/report`가 아직 `target_uid`로 적혀 있었다).
+- **`backend/leaderboard/schema.sql`** — `player_stats` 표.
+- **`tools/backend_check/cron_test.mjs`** — `registered_uids`·`player_stats`를 지우면 실패.
+- **[scripts/autoload/ShopClient.gd](./scripts/autoload/ShopClient.gd)** — `ensure_auth()` /
+  `ensure_device_auth()` / `auth_headers()`. 모든 요청이 키를 먼저 확보하고 헤더에 싣는다.
+  등록 중복 호출은 신호로 한 번만. 계정에 연결됐는데 계정 키가 없으면 실패로 처리
+  (기기 키로 계정 uid를 부르면 어차피 401이다).
+- **[scripts/autoload/LeaderboardClient.gd](./scripts/autoload/LeaderboardClient.gd)** — 전
+  요청에 인증 헤더, `report_nickname(entry_id, date)`, `fetch_stats()`/`upload_stats()`.
+- **[scripts/autoload/SettingsManager.gd](./scripts/autoload/SettingsManager.gd)** —
+  `device_auth_token`/`account_auth_token`([auth] 절 저장) + 계산 속성 `auth_token`.
+- **[scripts/autoload/AccountManager.gd](./scripts/autoload/AccountManager.gd)** — 연결 전에
+  기기 키 확보, `/link-account`에 기기 키, 성공 응답의 `auth_token` 저장(없으면 실패 처리 —
+  계정 id로 갈아타고 키가 없으면 모든 요청이 401). 신원이 바뀌면 `StatsManager.on_identity_changed()`.
+- **[scripts/autoload/StatsManager.gd](./scripts/autoload/StatsManager.gd)** — 서버 동기화.
+  시작 시 받아 합치고, 완료마다 올린다. 신원이 바뀌면 서버에 기록이 있으면 받고 없으면 올린다.
+  `merge()`는 서버 `mergeStats`와 **같은 규칙이어야 한다 — 한쪽만 바꾸지 말 것.**
+  `record_completion()`이 완료 화면용 요약(이전 최고, 새 최고 여부 등)을 돌려준다.
+- **[scripts/autoload/NotificationManager.gd](./scripts/autoload/NotificationManager.gd) 신설** +
+  `addons/NotificationSchedulerPlugin/`·`addons/GMPShared/`(v6.0, MIT) +
+  `assets/NotificationSchedulerPlugin/android/drawable/ic_default_notification.xml`(흰색 네모
+  다섯 개 벡터 — 안드로이드 상태바 아이콘은 단색 실루엣이어야 한다). 매일 09:00 반복 예약,
+  안드로이드 13+ 권한 요청, 거절 시 설정을 끈다. 푸시 서버는 쓰지 않는다.
+- **[scripts/ui/settings.gd](./scripts/ui/settings.gd)** — 알림 토글이 실제로 예약/취소.
+  플러그인이 없는 환경은 토글 대신 "이 기기에서는 알림을 보낼 수 없어요."(되는 척 안 함).
+  충돌 카드 줄 이름을 "총 클리어"/"최고 기록"으로(이제 8일치가 아니라 누적).
+- **[scripts/ui/leaderboard.gd](./scripts/ui/leaderboard.gd)** — `is_me`로 내 줄 표시, 신고는 `entry_id`.
+- **[scripts/puzzle/PuzzleGenerator.gd](./scripts/puzzle/PuzzleGenerator.gd)** — ⚠️ **전면 재작성.**
+  예전엔 단서를 전부 보인 뒤 하나 숨길 때마다 솔버를 처음부터 돌려 20×20이 데스크톱 2.5초
+  이상이었다(폰은 몇 배). 이제 빈 판에서 "지금 칸을 확정시키는 단서" 중 모르는 이웃이 가장
+  많은 것을 골라 공개하고, 확정된 칸만 이어서 전파한다 — 끝나면 이미 풀린 판이라 검증
+  재실행이 없다. 목표 개수보다 적으면 무작위로 더 보이고, 많으면 최대 24번만 숨겨 본다.
+  실측 12×12 49ms / 16×16 93ms / 20×20 152ms. 대신 **큰 판은 목표보다 단서가 조금 많을
+  수 있다**(16×16 비율 0.4에서 목표 103 → 113~133). ⚠️ **같은 시드라도 판이 바뀐다** —
+  데일리는 모두 새 앱이면 같은 판이지만, 옛 앱과 섞이면 다른 판을 푼다. 서버 배포와 앱
+  배포를 같이 할 것. "만들고 나서 숨기며 검증"으로 되돌리지 말 것.
+- **[scripts/ui/puzzle_complete.gd](./scripts/ui/puzzle_complete.gd)** — 재작성. 1장(요약,
+  버튼 없음) → 3초 뒤 2장(기록 비교·순위·보상·메인으로). 좌우 스와이프로 오가고, 만지면
+  자동 전환 중단. 에뮬레이트된 마우스 이벤트는 무시(터치와 이중으로 들어온다).
+- **[scripts/ui/game_over.gd](./scripts/ui/game_over.gd)** — 재작성(B안). 멈춘 판 미리보기 +
+  틀렸던 칸 + 확정 진행 막대 + 버튼 셋. 광고 이어하기 흐름은 그대로.
+- **[scripts/ui/board_preview.gd](./scripts/ui/board_preview.gd) 신설** — 판 미리보기를
+  `_draw`로 그림(칸 400개를 노드로 만들지 않으려고).
+- **[scripts/autoload/GameManager.gd](./scripts/autoload/GameManager.gd) ·
+  [SaveManager.gd](./scripts/autoload/SaveManager.gd)** — `mistake_cells`(틀렸던 칸) 기록·저장.
+  이어하기 후 게임오버가 다시 나도 앞의 실수 칸이 보이게 세이브에 넣었다.
+- **[scripts/ui/customize_presets.gd](./scripts/ui/customize_presets.gd)** — 테라코타 `#B05537`
+  (채우기·아바타 둘 다). **id `terracotta`는 바꾸지 않았다.**
+- **`project.godot`** — `config/features` 4.7, 알림 오토로드·에디터 플러그인.
+- **`tools/godot_check/puzzle_tests.gd`** — 공개 단서 수 출력, 개인 기록 합치기 6건.
+- **`docs/design/end-screens/` 신설** — 시안 8개(당시 기록).
+- **README · CLAUDE.md(4.7.2) · 두 backend README(요청 인증·배포 순서·`/register`·`/stats`·
+  신고 `entry_id`) · privacy-policy(개인 기록 서버 저장, 인증) · account-plan(통계를 D1로) ·
+  THIRD_PARTY_NOTICES + open_source_licenses.txt(알림 플러그인 MIT 원문) · docs/design/README.**
+
+⚠️ 검증: Godot 4.7.2 헤드리스(전 스크립트 컴파일 0건 실패, 퍼즐·솔버·합치기·스레드 테스트
+통과) + backend-check + **로컬 wrangler 두 워커 통합 테스트 28건 통과**(등록/409, 키 없음·남의
+키 401, 상점 키로 리더보드 통과, 순위 응답에 uid 없음, `entry_id` 신고가 D1에 원래 uid로
+기록, 기록 합치기). **실서버 배포, 실기 알림, 터치 스와이프, 새 화면 실기 레이아웃은 미검증.**
 
 **2026-09-14 · 출시 후 항목 일괄 처리 — 계정 충돌 화면, 보관 기간 정리, 스크롤 튐, 테스트, 에셋 규격**
 

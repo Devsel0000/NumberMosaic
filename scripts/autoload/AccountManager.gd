@@ -156,6 +156,11 @@ func _begin_link(choice: String) -> void:
 	_busy = true
 	state = State.WORKING
 	state_changed.emit()
+	# ⚠️ 서버는 기기 uid의 인증 키도 요구한다. 없으면 남의 기기 uid를 자기 계정에 연결해
+	# 그 기기의 픽을 가져갈 수 있어서다. 키부터 확보한다.
+	if not await ShopClient.ensure_device_auth():
+		_fail("device_unregistered")
+		return
 	_request_next_code()
 
 func _request_next_code() -> void:
@@ -194,7 +199,7 @@ func _post_link(target: String, auth_code: String) -> void:
 	)
 	var err := request.request(
 		_base_url_for(target) + "/link-account",
-		["Content-Type: application/json"],
+		["Content-Type: application/json", "Authorization: Bearer %s" % SettingsManager.device_auth_token],
 		HTTPClient.METHOD_POST,
 		JSON.stringify(body)
 	)
@@ -259,6 +264,21 @@ func _finish_link() -> void:
 		_fail("no_account_id")
 		return
 
+	# 계정 id의 인증 키. 서버가 구글 인증을 확인한 뒤에만 준다. 두 워커가 같은 비밀값으로
+	# 만들므로 어느 쪽 것이든 같다. 없으면(서버가 이 버전 이전) 갈아타지 않는다 — 키 없이
+	# 계정 id로 바꾸면 그 뒤 모든 요청이 거절된다.
+	var auth_token := ""
+	for target: String in LINK_TARGETS:
+		var linked_payload: Dictionary = _results.get(target, {})
+		var candidate := str(linked_payload.get("auth_token", ""))
+		if candidate != "":
+			auth_token = candidate
+			break
+	if auth_token == "":
+		_fail("no_auth_token")
+		return
+	SettingsManager.account_auth_token = auth_token
+
 	# ⚠️ **양쪽이 모두 linked일 때만** account_id로 갈아탄다. 한쪽만 연결된 상태에서
 	# 갈아타면, 아직 연결 안 된 워커에는 계정 id로 물어보게 돼서 사용자가 동의한 적
 	# 없는 남의 계정 잔액·기록이 화면에 뜬다.
@@ -268,6 +288,8 @@ func _finish_link() -> void:
 	# 신원이 바뀌었으니 uid에 묶인 캐시는 전부 버린다. 안 버리면 기기 것의 잔액과
 	# 소유 항목이 계정 것인 양 남는다.
 	_invalidate_identity_caches()
+	# 개인 기록도 새 신원 것으로 맞춘다(계정에 기록이 있으면 그걸 받고, 없으면 올린다).
+	StatsManager.on_identity_changed()
 
 	conflict_device = {}
 	conflict_account = {}

@@ -112,6 +112,7 @@ npx wrangler login
 npx wrangler d1 create mosaic-shop   # database_id를 wrangler.toml에 반영
 npm run db:init
 npx wrangler secret put SHOP_HMAC_SECRET   # 일일 보상 토큰 서명용, 무작위 문자열
+npx wrangler secret put AUTH_HMAC_SECRET   # 요청 인증 키용 — 리더보드 워커와 **같은 값**
 npm run deploy
 ```
 
@@ -150,7 +151,51 @@ npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
 
 - cron은 **배포해야** 등록된다(`npm run deploy`). 로그는 `npx wrangler tail`.
 
+## 요청 인증 (2026-09-14)
+
+⚠️ 예전엔 uid만 알면 누구의 요청이든 통과했고, 리더보드 응답이 순위에 오른 모두의 uid를
+내보내고 있었다 — 남의 uid로 그 사람의 픽을 쓸 수 있었다. 이제 **uid를 받는 모든 라우트**
+(`/balance` `/entitlements` `/owned-items` `/reward-token` `/claim-reward` `/purchase-item`
+`/spend-pix` `/verify-purchase`, `/link-account`의 `device_uid`)는
+`Authorization: Bearer <그 uid의 인증 키>`가 있어야 한다. 없거나 틀리면 `401 unauthorized`,
+서버에 비밀값이 없으면 `503 auth_unconfigured`. **키 없이 받도록 되돌리지 말 것.**
+(`/admob-ssv`는 Google이 서명으로 부르는 콜백이라 예외.)
+
+- 키 = `HMAC(AUTH_HMAC_SECRET, "auth:v1:" + uid)`. 상태를 저장하지 않아서 **두 워커에
+  같은 `AUTH_HMAC_SECRET`만 넣으면** 한쪽이 발급한 키를 다른 쪽이 검증한다.
+- ⚠️ `AUTH_HMAC_SECRET`을 바꾸면 모든 키가 무효가 된다. 기기는 이미 등록돼 있어 다시 받을
+  수 없으므로 **바꾸지 말 것**(바꿔야 한다면 `registered_uids`를 비우는 절차까지 같이 설계).
+- 발급 경로는 둘뿐이다: 기기 uid는 아래 `/register`(uid당 한 번), 계정 id는
+  `/link-account` 성공 응답의 `auth_token`(구글 auth code로 본인 확인 뒤).
+
+### 배포 순서
+
+1. 두 워커에 같은 값으로 `npx wrangler secret put AUTH_HMAC_SECRET`.
+2. 두 워커 모두 `npm run db:init`(새 표: shop `registered_uids`, leaderboard `player_stats`.
+   전부 `IF NOT EXISTS`라 기존 데이터는 그대로).
+3. 두 워커 `npm run deploy` → 그다음 새 앱을 배포.
+
+⚠️ **옛 버전 앱은 키를 보내지 않으므로 서버 배포 순간부터 온라인 기능이 막힌다.** 아직
+출시 전이라 감수했다. 출시 후 비슷한 변경을 할 땐 키 없는 요청을 한동안 받아주는 기간을 둘 것.
+
+### `POST /register`
+
+```json
+{ "uid": "기기 uid (8~64자, 영문·숫자·_-)" }
+```
+
+- 처음이면 `{ ok: true, uid, auth_token }`. 클라이언트는 이 값을 설정 파일에 저장한다.
+- 이미 등록된 uid면 `409 already_registered` — **키를 다시 주지 않는다.** 남의 uid로 키를
+  받아가는 걸 막는 장치다. 대신 설정 파일을 잃은 기기는 그 uid의 키를 다시 받을 수 없다
+  (재설치하면 uid도 새로 생기므로 실제로는 새 uid로 등록된다. 이어서 쓰려면 계정 연결).
+- 옛 uid(이 기능 전에 이미 쓰던 기기)는 **처음 부른 쪽이 주인**이 된다. 출시 전이라 옛 uid는
+  개발 기기뿐이다.
+- `g:`로 시작하는 계정 id는 `400 invalid_uid` — 계정 키는 연결로만 받는다.
+- 한도 STRICT.
+
 ## API
+
+아래 uid를 받는 라우트는 전부 위 "요청 인증"의 키가 필요하다.
 
 ### `POST /verify-purchase`
 
@@ -329,8 +374,8 @@ npx wrangler d1 execute mosaic-shop --remote --command "UPDATE pix_balances SET 
 무엇을 하는지만 적는다.
 
 **클라이언트는 2026-09-08에 붙었다**(`scripts/autoload/AccountManager.gd` — 자동 로그인 →
-auth code → 양쪽 워커에 `POST /link-account`). 다만 **충돌 시 사용자가 고르는 화면이
-아직 없어서**, 계정에 이미 데이터가 있으면 `CONFLICT` 상태로 멈춘다(설계 8절 B-9).
+auth code → 양쪽 워커에 `POST /link-account`). 계정에 이미 데이터가 있으면 설정 화면의
+충돌 카드에서 사용자가 고른다(2026-09-14).
 
 `PGS_OAUTH_CLIENT_ID` / `PGS_OAUTH_CLIENT_SECRET` 시크릿 중 하나라도 비어 있으면
 `503 account_linking_unconfigured`로 정직하게 거절한다. 들어가 있는지는
@@ -355,6 +400,10 @@ player ID만 신뢰한다:
 ```json
 { "device_uid": "…", "auth_code": "…", "choice": "account" }
 ```
+
+**기기 uid의 인증 키**(`Authorization: Bearer`)가 필요하다 — 없으면 `401`. 안 그러면 남의
+기기 uid를 내 구글 계정으로 입양해 그 픽을 가져갈 수 있다. `status:"linked"` 응답에는
+**계정 id의 인증 키 `auth_token`**이 같이 온다(클라이언트는 이후 이 키를 쓴다).
 
 `choice`는 선택. 응답은 세 가지다:
 

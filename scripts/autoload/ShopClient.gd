@@ -61,7 +61,88 @@ func _today_string() -> String:
 	var date := Time.get_date_dict_from_system(true)
 	return "%04d%02d%02d" % [date.year, date.month, date.day]
 
+# ---------- 요청 인증 ----------
+#
+# ⚠️ 두 워커 모두 uid에 대한 요청에 그 uid의 인증 키를 요구한다(backend 두 index.js의
+# isAuthorized). 예전엔 uid만 알면 남의 픽을 쓸 수 있었다. 키를 빼고 보내게 되돌리지 말 것.
+#
+# 기기 키는 이 워커의 /register가 uid당 **한 번만** 준다. 그래서 받자마자 저장한다 —
+# 받아놓고 잃어버리면 같은 uid로는 다시 못 받는다.
+
+signal _registration_finished(ok: bool)
+
+var _registering := false
+
+func auth_headers() -> PackedStringArray:
+	return PackedStringArray(["Authorization: Bearer %s" % SettingsManager.auth_token])
+
+# 지금 uid(계정이면 계정 id)의 키가 준비됐는지. 없으면 기기 키를 받아본다.
+# 계정에 연결돼 있는데 계정 키가 없으면(이 버전 이전에 연결한 경우) 기기 키로 대신하지
+# 않는다 — uid와 짝이 안 맞아 어차피 거절된다. 다음 자동 로그인이 계정 키를 받아온다.
+func ensure_auth() -> bool:
+	if not is_configured():
+		return false
+	if SettingsManager.auth_token != "":
+		return true
+	if SettingsManager.account_id != "":
+		return false
+	return await ensure_device_auth()
+
+func ensure_device_auth() -> bool:
+	if not is_configured():
+		return false
+	if SettingsManager.device_auth_token != "":
+		return true
+	# 여러 요청이 동시에 키를 기다리면 등록은 한 번만 보낸다.
+	if _registering:
+		var waited: bool = await _registration_finished
+		return waited
+	_registering = true
+	var ok := await _register_device()
+	_registering = false
+	_registration_finished.emit(ok)
+	return ok
+
+func _register_device() -> bool:
+	var request := HTTPRequest.new()
+	request.timeout = TIMEOUT_SECONDS
+	add_child(request)
+	var err := request.request(
+		BASE_URL + "/register",
+		["Content-Type: application/json"],
+		HTTPClient.METHOD_POST,
+		JSON.stringify({"uid": SettingsManager.device_uid})
+	)
+	if err != OK:
+		request.queue_free()
+		return false
+	var args: Array = await request.request_completed
+	request.queue_free()
+	var result: int = args[0]
+	var code: int = args[1]
+	var body: PackedByteArray = args[3]
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		if code == 409:
+			# 이 uid는 이미 키를 받았는데 이 기기엔 없다(저장 파일 손상 등). 같은 uid로는
+			# 되찾을 수 없다 — 구글 계정 연결로 계정 키를 받는 게 유일한 복구 경로다.
+			push_warning("ShopClient: 기기 uid가 이미 등록돼 있지만 인증 키가 없습니다.")
+		return false
+	var data: Variant = _parse_json(body)
+	if typeof(data) != TYPE_DICTIONARY:
+		return false
+	var token := str((data as Dictionary).get("auth_token", ""))
+	if token == "":
+		return false
+	SettingsManager.device_auth_token = token
+	SettingsManager.save_settings()
+	return true
+
 func _send_get(path: String, on_complete: Callable) -> void:
+	if not await ensure_auth():
+		# 실제 네트워크 실패와 같은 모양으로 알려서 호출부의 실패 처리를 그대로 탄다.
+		request_failed.emit()
+		on_complete.call(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+		return
 	var request := HTTPRequest.new()
 	request.timeout = TIMEOUT_SECONDS
 	add_child(request)
@@ -69,12 +150,16 @@ func _send_get(path: String, on_complete: Callable) -> void:
 		request.queue_free()
 		on_complete.call(result, code, headers, body)
 	)
-	var err := request.request(BASE_URL + path)
+	var err := request.request(BASE_URL + path, auth_headers())
 	if err != OK:
 		request.queue_free()
 		request_failed.emit()
 
 func _send_post(path: String, body_dict: Dictionary, on_complete: Callable) -> void:
+	if not await ensure_auth():
+		request_failed.emit()
+		on_complete.call(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+		return
 	var request := HTTPRequest.new()
 	request.timeout = TIMEOUT_SECONDS
 	add_child(request)
@@ -82,9 +167,11 @@ func _send_post(path: String, body_dict: Dictionary, on_complete: Callable) -> v
 		request.queue_free()
 		on_complete.call(result, code, headers, body)
 	)
+	var headers := auth_headers()
+	headers.append("Content-Type: application/json")
 	var err := request.request(
 		BASE_URL + path,
-		["Content-Type: application/json"],
+		headers,
 		HTTPClient.METHOD_POST,
 		JSON.stringify(body_dict)
 	)

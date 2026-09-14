@@ -42,12 +42,12 @@ ok(find(lbLog, "DELETE FROM scores")?.args[0] === fmt(8), `scores cutoff = ${fmt
 ok(Math.abs(find(lbLog, "used_daily_tokens")?.args[0] - (now - 48 * 3600)) <= 2, "used_daily_tokens cutoff = 48h");
 const rep = find(lbLog, "FROM reports");
 ok(rep && rep.sql.includes("status = 'resolved'") && Math.abs(rep.args[0] - (now - 30 * 86400)) <= 2, "only resolved reports, 30 days");
-ok(!lbLog.some((s) => /nickname_locks|linked_devices/.test(s.sql)), "leaderboard never touches nickname_locks/linked_devices");
+ok(!lbLog.some((s) => /nickname_locks|linked_devices|player_stats/.test(s.sql)), "leaderboard never touches nickname_locks/linked_devices");
 
 ok(Math.abs(find(shopLog, "used_reward_tokens")?.args[0] - (now - 48 * 3600)) <= 2, "used_reward_tokens cutoff = 48h");
 ok(find(shopLog, "daily_rewards")?.args[0] === fmt(3), `daily_rewards cutoff = ${fmt(3)}`);
 ok(find(shopLog, "ad_rewards")?.args[0] === fmt(3), `ad_rewards cutoff = ${fmt(3)}`);
-ok(!shopLog.some((s) => /purchases|pix_spends|pix_balances|owned_items|ad_removal|linked_devices/.test(s.sql)), "shop never deletes money records");
+ok(!shopLog.some((s) => /purchases|pix_spends|pix_balances|owned_items|ad_removal|linked_devices|registered_uids/.test(s.sql)), "shop never deletes money records");
 ok(typeof lb.fetch === "function" && typeof shop.fetch === "function", "fetch handlers still exported");
 console.log(`CRON TESTS — failures: ${fail}`);
 process.exit(fail ? 1 : 0);

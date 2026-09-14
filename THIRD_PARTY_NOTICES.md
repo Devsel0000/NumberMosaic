@@ -74,6 +74,7 @@ SOFTWARE.
 | godot-play-game-services | v3.4.0 | MIT (© 2023 Jacob Ibáñez Sánchez) | `addons/GodotPlayGameServices/LICENSE` |
 | godot-admob-plugin (Poing Studios) | v5.0.0 | MIT (© 2023-present Poing Studios) | `addons/admob/LICENSE` |
 | godot-google-play-billing | v3.3.0 | MIT (© 2020 Godot Engine contributors) | 애드온 폴더에 LICENSE가 없어서 GitHub 저장소의 LICENSE를 앱 고지 파일에 옮겨 적었다 |
+| godot-notification-scheduler-plugin | v6.0 | MIT (© 2025 Godot Mobile Plugins) | 배포 zip에 들어 있던 LICENSE를 앱 고지 파일에 옮겨 적었다. `addons/GMPShared/`는 같은 제작자의 공용 스크립트(같은 zip) |
 
 플러그인이 끌어오는 Google SDK(Play Services, AdMob SDK, Play Billing Library)는
 Android SDK 약관을 따르는 바이너리 의존성이라 위 표에 넣지 않았다. 전부 고지하려면

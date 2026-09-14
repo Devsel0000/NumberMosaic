@@ -1,8 +1,13 @@
 extends Control
 
-# main.gd/puzzle_complete.gd와 같은 방식(코드로 전체 조립 + 진입 애니메이션)으로
-# 작성. 카드가 튕기듯 등장한 뒤 살짝 좌우로 흔들리고(실패 피드백), 통계 줄이
-# 순서대로 나타나고, 마지막에 버튼 두 개가 1초 뒤 페이드인한다.
+# 게임 오버 화면(docs/design/end-screens 시안 B, 2026-09-14). 어디까지 풀었고 어디서 틀렸는지를
+# 판 그대로 보여준다. 예전엔 카드에 난이도·진행 시간 두 줄만 있어서, 이어하기를 할지 판단할
+# 근거(얼마나 남았는지)가 없었다.
+#
+# 판 그림은 BoardPreview(PROGRESS 모드)가 그린다 — 확정한 칸은 채움/비움 색, 아직 안 건드린
+# 칸은 기본 칸 색, 틀렸던 칸(GameManager.mistake_cells)은 danger.
+#
+# 버튼은 BUTTON_DELAY_SECONDS 뒤에 눌린다(실수 5번째 탭이 그대로 버튼을 누르는 걸 막는다).
 
 const GAME_SCENE := "res://scenes/Game.tscn"
 const MAIN_SCENE := "res://scenes/Main.tscn"
@@ -13,11 +18,10 @@ const TOAST_SECONDS := 1.6
 # 판 그대로(GameManager.current_puzzle) 이어가되, 실수만 완전히 0으로 돌려주면
 # 너무 관대해서 2번의 기회만 더 준다.
 const CONTINUE_MISTAKE_COUNT := 3
+const SIDE_MARGIN := 20
 
 var _colors: Dictionary
-var _background: ColorRect
-var _card: PanelContainer
-var _stagger_items: Array = []
+var _content: Control
 var _watch_ad_button: Button
 var _retry_button: Button
 var _give_up_button: Button
@@ -34,138 +38,159 @@ func _build_ui() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 
-	_background = ColorRect.new()
-	_background.color = _colors.bg_base
-	_background.anchor_right = 1.0
-	_background.anchor_bottom = 1.0
-	_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_background.modulate.a = 0.0
-	add_child(_background)
-
-	var center := CenterContainer.new()
-	center.anchor_right = 1.0
-	center.anchor_bottom = 1.0
-	add_child(center)
-
-	_card = PanelContainer.new()
-	_card.custom_minimum_size = Vector2(280, 0)
-	_card.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 22))
-	_card.modulate.a = 0.0
-	_card.scale = Vector2(0.85, 0.85)
-	center.add_child(_card)
+	var background := ColorRect.new()
+	background.color = _colors.bg_base
+	background.anchor_right = 1.0
+	background.anchor_bottom = 1.0
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(background)
 
 	var margin := MarginContainer.new()
-	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 28)
-	_card.add_child(margin)
+	margin.anchor_right = 1.0
+	margin.anchor_bottom = 1.0
+	for side in ["margin_left", "margin_right"]:
+		margin.add_theme_constant_override(side, SIDE_MARGIN)
+	UIKit.apply_safe_top_margin(margin, self, 8)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	add_child(margin)
+	_content = margin
 
 	var vbox := VBoxContainer.new()
-	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", 18)
 	margin.add_child(vbox)
 
-	var title := UIKit.styled_label("게임 오버", _colors.danger, 24)
+	var puzzle := GameManager.current_puzzle
+
+	var header := VBoxContainer.new()
+	header.add_theme_constant_override("separation", 4)
+	vbox.add_child(header)
+	var context := UIKit.styled_label(_context_text(), _colors.text_secondary, 12)
+	context.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_child(context)
+	var title := UIKit.styled_label("실수 %d번째에서 멈췄어요" % GameManager.mistake_limit, _colors.text_primary, 24)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(title)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	header.add_child(title)
 
-	var subtitle := UIKit.styled_label("실수를 %d회 넘었어요" % GameManager.mistake_limit, _colors.text_secondary, 13)
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(subtitle)
-	_stagger_items.append(subtitle)
+	if puzzle != null:
+		var card := PanelContainer.new()
+		card.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 22))
+		card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var card_margin := MarginContainer.new()
+		for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+			card_margin.add_theme_constant_override(side, 14)
+		card.add_child(card_margin)
+		var max_width := 384.0 - SIDE_MARGIN * 2 - 28
+		card_margin.add_child(BoardPreview.create(_colors, puzzle, BoardPreview.Mode.PROGRESS, GameManager.mistake_cells, max_width))
+		vbox.add_child(card)
+		vbox.add_child(_build_progress_block(puzzle))
 
-	var difficulty_text: String = SettingsManager.difficulty_label(GameManager.current_difficulty)
-	var info_row := _build_stat_row("난이도", "%s · %dx%d" % [difficulty_text, GameManager.current_puzzle.size, GameManager.current_puzzle.size])
-	vbox.add_child(info_row)
-	_stagger_items.append(info_row)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(spacer)
 
-	var time_row := _build_stat_row("진행 시간", UIKit.format_seconds(GameManager.elapsed_seconds))
-	vbox.add_child(time_row)
-	_stagger_items.append(time_row)
+	_button_col = VBoxContainer.new()
+	_button_col.add_theme_constant_override("separation", 8)
+	vbox.add_child(_button_col)
 
-	var button_col := VBoxContainer.new()
-	button_col.add_theme_constant_override("separation", 10)
-
-	# "광고 보고 이어하기"가 주된 선택지라 강조색으로 위에 크게, 재시도/포기하기는
-	# 보조 선택지로 아래 한 줄에 나란히.
+	# 이어하기가 실제로 무엇을 하는지(실수가 몇으로 돌아가는지)를 버튼에 적는다.
 	_watch_ad_button = Button.new()
-	_watch_ad_button.text = "광고 보고 이어하기"
+	_watch_ad_button.text = "광고 보고 이어하기 · 실수 %d/%d" % [CONTINUE_MISTAKE_COUNT, GameManager.mistake_limit]
 	_watch_ad_button.custom_minimum_size = Vector2(0, 48)
 	_watch_ad_button.focus_mode = Control.FOCUS_NONE
 	_watch_ad_button.disabled = true
 	UIKit.apply_flat_button(_watch_ad_button, _colors.accent, _colors.text_oninverse, 999)
 	_watch_ad_button.pressed.connect(_on_watch_ad_pressed)
-	button_col.add_child(_watch_ad_button)
+	_button_col.add_child(_watch_ad_button)
 
 	var button_row := HBoxContainer.new()
-	button_row.add_theme_constant_override("separation", 10)
+	button_row.add_theme_constant_override("separation", 8)
+	_button_col.add_child(button_row)
 
 	_give_up_button = Button.new()
 	_give_up_button.text = "포기하기"
-	_give_up_button.custom_minimum_size = Vector2(0, 44)
+	_give_up_button.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
 	_give_up_button.focus_mode = Control.FOCUS_NONE
 	_give_up_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_give_up_button.disabled = true
-	UIKit.apply_flat_button(_give_up_button, _colors.bg_base, _colors.text_primary, 999, _colors.grid_line, 1)
+	UIKit.apply_flat_button(_give_up_button, _colors.bg_surface, _colors.text_primary, 999, _colors.grid_line, 1)
 	_give_up_button.pressed.connect(_on_give_up_pressed)
 	button_row.add_child(_give_up_button)
 
 	_retry_button = Button.new()
 	_retry_button.text = "재시도"
-	_retry_button.custom_minimum_size = Vector2(0, 44)
+	_retry_button.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
 	_retry_button.focus_mode = Control.FOCUS_NONE
 	_retry_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_retry_button.disabled = true
-	UIKit.apply_flat_button(_retry_button, _colors.bg_base, _colors.text_primary, 999, _colors.grid_line, 1)
+	UIKit.apply_flat_button(_retry_button, _colors.bg_surface, _colors.text_primary, 999, _colors.grid_line, 1)
 	_retry_button.pressed.connect(_on_retry_pressed)
 	button_row.add_child(_retry_button)
 
-	button_col.add_child(button_row)
+func _context_text() -> String:
+	var puzzle := GameManager.current_puzzle
+	var difficulty_text: String = SettingsManager.difficulty_label(GameManager.current_difficulty)
+	var size_text := "%d×%d" % [puzzle.size, puzzle.size] if puzzle != null else ""
+	var mode_text := "데일리" if GameManager.is_daily_puzzle else ("도전" if GameManager.current_mode == GameManager.GameMode.CHALLENGE else "일반")
+	return "%s %s %s · %s" % [difficulty_text, size_text, mode_text, UIKit.format_seconds(GameManager.elapsed_seconds)]
 
-	button_col.modulate.a = 0.0
-	vbox.add_child(button_col)
-	_button_col = button_col
+# 확정한 칸 수(채움·비움으로 정한 칸) + 막대 + "틀렸던 칸" 범례.
+func _build_progress_block(puzzle: PuzzleModel) -> VBoxContainer:
+	var total := puzzle.size * puzzle.size
+	var decided := 0
+	for y in puzzle.size:
+		for x in puzzle.size:
+			var state: int = puzzle.cell_states[y][x]
+			if state == GameManager.CellState.FILLED or state == GameManager.CellState.WHITE:
+				decided += 1
 
-func _build_stat_row(label_text: String, value_text: String) -> HBoxContainer:
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation", 8)
+
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 20)
-	var label := UIKit.styled_label(label_text, _colors.text_secondary, 13)
+	block.add_child(row)
+	var label := UIKit.styled_label("확정한 칸", _colors.text_secondary, 13)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# 라벨이 늘어나는 쪽이므로 여기서 줄여야 오른쪽 값이 카드 밖으로 안 밀린다.
-	# clip_text가 없으면 Label의 최소 폭이 글자 폭이라, 폭 넓은 폰트에서는
-	# 라벨+값 합이 카드보다 길어지고 값이 잘려 보인다.
-	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.clip_text = true
 	row.add_child(label)
-	row.add_child(UIKit.styled_label(value_text, _colors.text_primary, 15))
-	return row
+	row.add_child(UIKit.styled_label("%d / %d" % [decided, total], _colors.text_primary, 13))
 
+	var track := PanelContainer.new()
+	track.custom_minimum_size = Vector2(0, 8)
+	track.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.grid_line, 999))
+	block.add_child(track)
+	var bar := HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 0)
+	track.add_child(bar)
+	var ratio := clampf(float(decided) / float(total), 0.0, 1.0)
+	if ratio > 0.0:
+		var filled := Panel.new()
+		filled.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.text_primary, 999))
+		filled.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		filled.size_flags_stretch_ratio = ratio
+		bar.add_child(filled)
+	var rest := Control.new()
+	rest.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rest.size_flags_stretch_ratio = maxf(1.0 - ratio, 0.0001)
+	bar.add_child(rest)
+
+	if not GameManager.mistake_cells.is_empty():
+		var legend := HBoxContainer.new()
+		legend.add_theme_constant_override("separation", 6)
+		block.add_child(legend)
+		var swatch := Panel.new()
+		swatch.custom_minimum_size = Vector2(10, 10)
+		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		swatch.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.danger, 3))
+		legend.add_child(swatch)
+		legend.add_child(UIKit.styled_label("틀렸던 칸", _colors.text_secondary, 12))
+
+	return block
 
 func _play_intro() -> void:
-	_card.pivot_offset = _card.size / 2.0
-	var card_home_x := _card.position.x
-
-	var bg_tween := create_tween()
-	bg_tween.tween_property(_background, "modulate:a", 1.0, 0.2)
-
-	var card_tween := create_tween()
-	card_tween.set_parallel(true)
-	card_tween.tween_property(_card, "modulate:a", 1.0, 0.3)
-	card_tween.tween_property(_card, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	# 살짝 좌우로 흔들리는 "실패" 피드백. 진폭이 점점 줄어들며 원위치로 돌아온다.
-	var shake_tween := create_tween()
-	shake_tween.tween_interval(0.32)
-	for offset in [8.0, -6.0, 4.0, -2.0, 0.0]:
-		shake_tween.tween_property(_card, "position:x", card_home_x + offset, 0.06)
-
-	for i in _stagger_items.size():
-		var item: Control = _stagger_items[i]
-		var target_y := item.position.y
-		item.modulate.a = 0.0
-		item.position.y = target_y + 12.0
-		var item_tween := create_tween()
-		item_tween.set_parallel(true)
-		item_tween.tween_property(item, "modulate:a", 1.0, 0.25).set_delay(0.35 + i * 0.08)
-		item_tween.tween_property(item, "position:y", target_y, 0.25).set_delay(0.35 + i * 0.08).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_content.modulate.a = 0.0
+	_button_col.modulate.a = 0.0
+	var tween := create_tween()
+	tween.tween_property(_content, "modulate:a", 1.0, 0.25)
 
 	var button_tween := create_tween()
 	button_tween.tween_interval(BUTTON_DELAY_SECONDS)
@@ -200,7 +225,7 @@ func _on_watch_ad_pressed() -> void:
 	# 보상형 광고가 뜬다(광고 두 개 연속). AdManager.add_ad_count 주석 참고.
 	AdManager.show_rewarded_ad()
 
-# 목숨(mistake_count)만 되돌린다. 누적 실수(total_mistakes)는 그대로 둬서
+# 목숨(mistake_count)만 되돌린다. 누적 실수(total_mistakes)와 틀렸던 칸 기록은 그대로 둬서
 # 리더보드에는 실제로 틀린 횟수가 정직하게 올라가게 한다.
 func _on_ad_watch_finished() -> void:
 	GameManager.mistake_count = CONTINUE_MISTAKE_COUNT
