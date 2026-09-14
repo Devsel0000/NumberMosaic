@@ -34,8 +34,8 @@ CREATE TABLE IF NOT EXISTS daily_rewards (
 -- 같은 batch에 넣어보고, 이미 있으면(PRIMARY KEY 충돌) batch 전체가 롤백돼
 -- 재지급되지 않는다 — 네트워크에서 토큰을 캡처해 재사용하는 리플레이를 막는다.
 --
--- 정리(선택): 토큰 유효기간이 24시간이므로 그보다 오래된 줄은 지워도 된다.
---   DELETE FROM used_reward_tokens WHERE used_at < strftime('%s','now') - 172800;
+-- 정리: 하루 한 번 cron이 48시간 지난 줄을 지운다(src/index.js의 runRetentionCleanup).
+-- daily_rewards·ad_rewards도 3일 지난 날짜를 같은 작업이 정리한다. purchases·pix_spends는 지우지 않는다.
 CREATE TABLE IF NOT EXISTS used_reward_tokens (
   nonce TEXT PRIMARY KEY,
   uid TEXT NOT NULL,

@@ -42,7 +42,7 @@ run() {
 	echo "$out" | grep -qE "failures: 0$" || status=1
 }
 run "compile all scripts" -s res://_check/check_all.gd
-run "puzzle tests" -s res://_check/puzzle_tests.gd
+run "puzzle tests" res://_check/puzzle_tests.tscn
 run "generation thread test" res://_check/generation_thread_test.tscn
 
 [ $status -eq 0 ] && echo "== ALL OK" || echo "== FAILED"

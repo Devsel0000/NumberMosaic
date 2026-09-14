@@ -101,6 +101,10 @@ func is_linked() -> bool:
 func sign_in() -> void:
 	if state == State.UNAVAILABLE or _busy:
 		return
+	# 직접 누른 건 "다시 고르겠다"는 뜻이다. 예전에 "이 기기로 계속"을 골랐어도 푼다.
+	if SettingsManager.account_link_declined:
+		SettingsManager.account_link_declined = false
+		SettingsManager.save_settings()
 	_busy = true
 	state = State.WORKING
 	state_changed.emit()
@@ -114,9 +118,30 @@ func resolve_conflict_keep_account() -> void:
 		return
 	_begin_link("account")
 
+# 충돌 화면에서 "이 기기 기록으로 계속"을 골랐을 때. 서버에는 아무것도 보내지 않는다 —
+# 충돌 응답 단계에서 서버는 이미 아무것도 쓰지 않았고(설계 4-3절), 연결을 안 하는
+# 것뿐이라 되돌릴 것도 없다. 선택은 기록해서 다음 실행의 자동 로그인이 같은 질문을
+# 다시 띄우지 않게 한다.
+func dismiss_conflict() -> void:
+	if state != State.CONFLICT or _busy:
+		return
+	conflict_device = {}
+	conflict_account = {}
+	last_error = ""
+	SettingsManager.account_link_declined = true
+	SettingsManager.save_settings()
+	state = State.SIGNED_OUT
+	state_changed.emit()
+
 func _on_user_authenticated(authenticated: bool) -> void:
 	if not authenticated:
 		_busy = false
+		state = State.SIGNED_OUT
+		state_changed.emit()
+		return
+	# 자동 로그인(_busy가 false)인데 사용자가 예전에 "이 기기로 계속"을 골랐으면
+	# 연결을 다시 시도하지 않는다. 이미 연결된 사용자는 여기 해당하지 않는다.
+	if not _busy and SettingsManager.account_link_declined and not is_linked():
 		state = State.SIGNED_OUT
 		state_changed.emit()
 		return

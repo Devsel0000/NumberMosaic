@@ -5,6 +5,12 @@ extends Control
 #   - 난이도 프리셋(쉬움/보통/어려움) 4버튼은 홈 화면에 이미 있으므로 여기서는
 #     중복시키지 않고, "커스텀 난이도 사용" 토글 + 슬라이더만 둔다.
 #   - 저장 버튼 없이 모든 변경을 즉시 SettingsManager.save_settings()로 반영한다.
+#
+# ⚠️ 뼈대(_build_shell)는 한 번만 만든다. 바뀌는 자리는 둘뿐이다 — 계정 줄
+# (_account_slot, AccountManager.state_changed마다 갈아끼움)과 도전 모드 토글
+# (확인창을 취소하면 모양만 되돌림). 예전엔 둘 중 하나만 바뀌어도 화면을 통째로 다시
+# 그려서, 아래쪽 계정 줄을 보고 있다가 로그인 상태가 바뀌면 스크롤이 맨 위로 튀었다.
+# 통째로 다시 그리는 구조로 되돌리지 말 것(CLAUDE.md "뼈대와 내용을 분리한다").
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
@@ -22,20 +28,19 @@ const PRIVACY_POLICY_URL := ""
 signal _confirm_resolved(result: bool)
 
 var _colors: Dictionary
+# 계정 줄이 들어가는 자리. 상태가 바뀌면 이 안의 자식만 갈아끼운다.
+var _account_slot: VBoxContainer
+# 도전 모드 토글. 확인창을 취소하면 눌린 모양을 원래대로 되돌려야 해서 들고 있는다.
+var _challenge_toggle: Button
 
 func _ready() -> void:
-	# 로그인/연결 상태가 바뀌면 계정 줄을 다시 그린다. 이 화면은 원래 통째로
-	# 다시 그리는 구조라(_refresh) 따로 부분 갱신을 만들지 않았다.
-	if not AccountManager.state_changed.is_connected(_refresh):
-		AccountManager.state_changed.connect(_refresh)
-	_refresh()
-
-func _refresh() -> void:
-	UIKit.clear_children(self)
 	_colors = Palette.current()
-	_build_ui()
+	_build_shell()
+	if not AccountManager.state_changed.is_connected(_refresh_account_row):
+		AccountManager.state_changed.connect(_refresh_account_row)
+	_refresh_account_row()
 
-func _build_ui() -> void:
+func _build_shell() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 
@@ -73,15 +78,21 @@ func _build_ui() -> void:
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margin.add_child(content)
 
-	content.add_child(_build_toggle_row(
+	var challenge_row := _build_toggle_row(
 		"도전 모드",
 		"오답 표시 + 실수 %d회 제한. 데일리 퍼즐은 항상 도전 모드로 진행됩니다." % GameManager.mistake_limit,
 		SettingsManager.challenge_mode_default,
 		_on_challenge_toggle_pressed
-	))
+	)
+	_challenge_toggle = challenge_row.get_meta("toggle")
+	content.add_child(challenge_row)
 	content.add_child(_build_audio_section())
+
+	_account_slot = VBoxContainer.new()
+	_account_slot.add_theme_constant_override("separation", 0)
+	content.add_child(_account_slot)
+
 	# 튜토리얼은 첫 실행 때 한 번만 뜨고 끝이라, 다시 보고 싶어도 방법이 없었다.
-	content.add_child(_build_account_row())
 	content.add_child(_build_action_row("게임 방법 다시 보기", "단서 읽는 법과 도구 사용법을 다시 봅니다.", "보기", _on_tutorial_pressed))
 	# 법적 고지 두 줄. 둘 다 없으면 Play 심사에서 걸린다.
 	if PRIVACY_POLICY_URL == "":
@@ -92,6 +103,10 @@ func _build_ui() -> void:
 
 	# 뒤로가기 버튼 대신, 다른 화면과 같은 하단 탭바를 둔다(항상 떠 있는 내비게이션).
 	root.add_child(UIKit.build_bottom_tab_bar(_colors, "settings", _on_customize_pressed, _on_shop_pressed, _on_back_pressed, _on_leaderboard_pressed, Callable()))
+
+func _refresh_account_row() -> void:
+	UIKit.clear_children(_account_slot)
+	_account_slot.add_child(_build_account_row())
 
 func _build_top_bar() -> MarginContainer:
 	var margin := MarginContainer.new()
@@ -176,6 +191,8 @@ func _build_slider_row(label_text: String, min_v: float, max_v: float, step_v: f
 	vbox.add_child(slider)
 	return vbox
 
+# 토글 버튼은 panel의 "toggle" 메타에 담아 돌려준다(도전 모드처럼 나중에 모양을
+# 되돌려야 하는 호출부가 꺼내 쓴다).
 func _build_toggle_row(title: String, desc: String, value: bool, callback: Callable) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 16))
@@ -205,18 +222,15 @@ func _build_toggle_row(title: String, desc: String, value: bool, callback: Calla
 	toggle_button.custom_minimum_size = Vector2(64, UIKit.MIN_TOUCH)
 	toggle_button.focus_mode = Control.FOCUS_NONE
 	_style_toggle_button(toggle_button, value)
-	# 켜짐/꺼짐 모양은 이 버튼이 스스로 갱신한다. 예전엔 콜백 쪽에서 _refresh()로
-	# 화면을 통째로 다시 그려 모양을 맞췄는데, 그러면 스크롤이 맨 위로 튄다 —
-	# 소리/진동/알림 항목이 아래쪽에 생기면서 "토글 한 번 누를 때마다 화면이 위로
-	# 튀어 다시 스크롤해야 하는" 문제가 눈에 띄게 됐다.
-	# (난이도 커스텀·도전 모드 토글은 슬라이더가 나타나거나 확인창을 취소했을 때
-	#  되돌려야 해서 여전히 _refresh()가 필요하다 — 그쪽 콜백이 직접 부른다.)
+	# 켜짐/꺼짐 모양은 이 버튼이 스스로 갱신한다. 예전엔 콜백 쪽에서 화면을 통째로
+	# 다시 그려 모양을 맞췄는데, 그러면 스크롤이 맨 위로 튄다.
 	toggle_button.toggled.connect(func(pressed: bool) -> void:
 		_style_toggle_button(toggle_button, pressed)
 		callback.call(pressed)
 	)
 	row.add_child(toggle_button)
 
+	panel.set_meta("toggle", toggle_button)
 	return panel
 
 func _style_toggle_button(button: Button, value: bool) -> void:
@@ -225,8 +239,6 @@ func _style_toggle_button(button: Button, value: bool) -> void:
 	var font_color: Color = _colors.text_oninverse if value else _colors.text_secondary
 	UIKit.apply_flat_button(button, bg, font_color, 999)
 
-# _build_toggle_row와 같은 카드 모양인데, 오른쪽이 켜짐/꺼짐 토글이 아니라
-# 한 번 누르는 동작 버튼인 버전.
 # 구글 계정 연결 상태 + 수동 로그인 버튼(docs/account-plan.md 5절).
 #
 # **로그인은 선택이지 관문이 아니다.** 로그인하지 않아도 게임은 지금과 똑같이
@@ -251,17 +263,133 @@ func _build_account_row() -> PanelContainer:
 				"연결됨. 이 계정으로 로그인하면 다른 기기에서도 픽과 기록을 이어서 씁니다."
 			)
 		AccountManager.State.CONFLICT:
-			return _build_static_row(
-				"구글 계정 연결",
-				"이 계정에 이미 다른 기록이 있습니다. 어느 쪽으로 이어갈지 선택이 필요합니다."
-			)
+			return _build_conflict_card()
 		_:
 			var desc := "연결하면 폰을 바꾸거나 다시 설치해도 픽과 기록을 그대로 씁니다."
 			if AccountManager.last_error != "":
 				# 서버가 준 코드를 그대로 보여주지 않는다. 사용자가 할 수 있는 건
 				# 다시 시도하는 것뿐이라 그것만 말한다.
 				desc = "연결하지 못했습니다. 잠시 후 다시 시도해 주세요."
+			elif SettingsManager.account_link_declined:
+				desc = "이 기기 기록으로 계속 쓰는 중이에요. 연결을 누르면 구글 계정 기록으로 다시 고를 수 있어요."
 			return _build_action_row("구글 계정 연결", desc, "연결", _on_account_link_pressed)
+
+# ---------- 계정 충돌 선택 (docs/account-plan.md 4-3절) ----------
+#
+# 구글 계정에 이미 기록이 있을 때. 서버는 이 단계에서 아무것도 쓰지 않았고 양쪽 요약만
+# 돌려줬다. 두 쪽 숫자를 나란히 보여주고 고르게 한다 — 숫자 없이 묻는 건 "뭘 버릴래?"를
+# 눈 감고 시키는 것과 같다.
+#
+# 선택지는 둘뿐이다:
+#   - 구글 계정 기록으로 계속 → 기기 쪽 픽이 안 보이게 되므로 **확인을 한 번 더 받는다**
+#     (돈이 걸린 조작 — CLAUDE.md).
+#   - 이 기기 기록으로 계속 → 연결을 안 하는 것뿐이라 확인 없이 바로.
+# ⚠️ "기기 기록으로 계정을 덮어쓰기"는 넣지 않는다. 계정 쪽에 실제 결제로 산 것이 있으면
+# 돈을 지우는 조작이 된다(설계 4-3절). 서버에도 그런 경로가 없다.
+func _build_conflict_card() -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 16))
+
+	var inner_margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		inner_margin.add_theme_constant_override(side, 16)
+	panel.add_child(inner_margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	inner_margin.add_child(vbox)
+
+	vbox.add_child(UIKit.styled_label("구글 계정 연결", _colors.text_primary, 13))
+	var desc := UIKit.styled_label("이 구글 계정에 이미 다른 기록이 있어요. 어느 쪽 기록으로 이어갈지 골라주세요. 두 기록은 합쳐지지 않아요.", _colors.text_secondary, 11)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.custom_minimum_size = Vector2(200, 0)
+	vbox.add_child(desc)
+
+	if AccountManager.last_error != "":
+		var error_label := UIKit.styled_label("선택을 저장하지 못했어요. 잠시 후 다시 시도해 주세요.", _colors.danger, 11)
+		error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		error_label.custom_minimum_size = Vector2(200, 0)
+		vbox.add_child(error_label)
+
+	vbox.add_child(_build_conflict_table(AccountManager.conflict_device, AccountManager.conflict_account))
+
+	var keep_account := Button.new()
+	keep_account.text = "구글 계정 기록으로 계속"
+	keep_account.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
+	keep_account.focus_mode = Control.FOCUS_NONE
+	UIKit.apply_flat_button(keep_account, _colors.accent, _colors.text_oninverse, 999)
+	keep_account.pressed.connect(_on_conflict_keep_account_pressed)
+	vbox.add_child(keep_account)
+
+	var keep_device := Button.new()
+	keep_device.text = "이 기기 기록으로 계속"
+	keep_device.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
+	keep_device.focus_mode = Control.FOCUS_NONE
+	UIKit.apply_flat_button(keep_device, _colors.bg_base, _colors.text_primary, 999, _colors.grid_line, 1)
+	keep_device.pressed.connect(_on_conflict_keep_device_pressed)
+	vbox.add_child(keep_device)
+
+	return panel
+
+# 항목 | 이 기기 | 구글 계정. 서버가 안 준 값은 "—"로 둔다(0으로 채우면 거짓말이 된다).
+func _build_conflict_table(device: Dictionary, account: Dictionary) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 6)
+
+	var header_blank := UIKit.styled_label("", _colors.text_secondary, 11)
+	header_blank.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_child(header_blank)
+	for column_title: String in ["이 기기", "구글 계정"]:
+		var header := UIKit.styled_label(column_title, _colors.text_primary, 12)
+		header.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		header.custom_minimum_size = Vector2(72, 0)
+		grid.add_child(header)
+
+	# 데일리 기록은 서버가 최근 8일치만 보관한다(backend/leaderboard의 보관 기간 정리).
+	# "전체 클리어 수"처럼 보이지 않게 "최근"을 붙인다.
+	var rows := [
+		["픽", "pix", "pix"],
+		["보유 아이템", "owned_items", "count"],
+		["최근 데일리 완료", "clears", "count"],
+		["최근 최고 기록", "best_seconds", "seconds"],
+	]
+	for row: Array in rows:
+		var name_label := UIKit.styled_label(String(row[0]), _colors.text_secondary, 11)
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(name_label)
+		for summary: Dictionary in [device, account]:
+			var value_label := UIKit.styled_label(_format_summary_value(summary, String(row[1]), String(row[2])), _colors.text_primary, 12)
+			value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			value_label.custom_minimum_size = Vector2(72, 0)
+			if String(row[2]) == "pix":
+				UIKit.pin_default_font(value_label)  # ◆ 글리프
+			grid.add_child(value_label)
+	return grid
+
+func _format_summary_value(summary: Dictionary, key: String, kind: String) -> String:
+	var value: Variant = summary.get(key)
+	if value == null:
+		return "—"
+	match kind:
+		"pix":
+			return UIKit.format_pix(int(value))
+		"seconds":
+			return UIKit.format_seconds(float(value))
+		_:
+			return str(int(value))
+
+func _on_conflict_keep_account_pressed() -> void:
+	var device: Dictionary = AccountManager.conflict_device
+	var pix_text := _format_summary_value(device, "pix", "pix")
+	var items_text := _format_summary_value(device, "owned_items", "count")
+	var message := "이 기기에서 쌓은 기록(픽 %s, 아이템 %s개)은 구글 계정으로 옮겨지지 않아요.\n\n지워지지는 않고 서버에 그대로 남지만, 지금은 앱에서 다시 불러올 방법이 없어요.\n\n구글 계정 기록으로 계속할까요?" % [pix_text, items_text]
+	if await _show_confirm(message):
+		AccountManager.resolve_conflict_keep_account()
+
+func _on_conflict_keep_device_pressed() -> void:
+	AccountManager.dismiss_conflict()
 
 # 버튼 없이 제목+설명만 있는 줄. _build_action_row와 모양을 맞춘다.
 func _build_static_row(title: String, desc: String) -> PanelContainer:
@@ -285,6 +413,8 @@ func _build_static_row(title: String, desc: String) -> PanelContainer:
 
 	return panel
 
+# _build_toggle_row와 같은 카드 모양인데, 오른쪽이 켜짐/꺼짐 토글이 아니라
+# 한 번 누르는 동작 버튼인 버전.
 func _build_action_row(title: String, desc: String, button_text: String, callback: Callable) -> PanelContainer:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 16))
@@ -319,9 +449,8 @@ func _build_action_row(title: String, desc: String, button_text: String, callbac
 	return panel
 
 # 화면 중앙에 반투명 오버레이 + 확인/취소 패널을 띄우고, 사용자가 고를 때까지
-# 기다린다. ConfirmationDialog 내장 팝업 대신 직접 만든 이유: 여기서는
-# Godot 에디터로 렌더링을 확인할 수 없어서, 이미 검증된 패턴(Button +
-# StyleBoxFlat, game.gd/main.gd와 동일)만 재사용해 위험을 줄이기 위함.
+# 기다린다. ConfirmationDialog 내장 팝업 대신 직접 만든 이유: 이미 검증된 패턴
+# (Button + StyleBoxFlat, game.gd/main.gd와 동일)만 재사용해 위험을 줄이기 위함.
 func _show_confirm(message: String) -> bool:
 	var overlay := ColorRect.new()
 	overlay.color = Color(0, 0, 0, 0.45)
@@ -353,6 +482,7 @@ func _show_confirm(message: String) -> bool:
 	var label := UIKit.styled_label(message, _colors.text_primary, 14)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.custom_minimum_size = Vector2(220, 0)
+	UIKit.pin_default_font(label)  # 메시지에 ◆가 들어갈 수 있다
 	vbox.add_child(label)
 
 	var button_row := HBoxContainer.new()
@@ -363,6 +493,7 @@ func _show_confirm(message: String) -> bool:
 	cancel_button.text = "취소"
 	cancel_button.focus_mode = Control.FOCUS_NONE
 	cancel_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel_button.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
 	UIKit.apply_flat_button(cancel_button, _colors.bg_base, _colors.text_primary, 12, _colors.grid_line, 1)
 	button_row.add_child(cancel_button)
 
@@ -370,6 +501,7 @@ func _show_confirm(message: String) -> bool:
 	ok_button.text = "계속"
 	ok_button.focus_mode = Control.FOCUS_NONE
 	ok_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ok_button.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
 	UIKit.apply_flat_button(ok_button, _colors.danger, _colors.text_oninverse, 12)
 	button_row.add_child(ok_button)
 
@@ -392,16 +524,16 @@ func _confirm_twice(message_1: String, message_2: String) -> bool:
 
 # 이 화면을 벗어나기 전에 밀린 슬라이더 저장을 확실히 디스크에 쓴다.
 func _exit_tree() -> void:
-	if AccountManager.state_changed.is_connected(_refresh):
-		AccountManager.state_changed.disconnect(_refresh)
+	if AccountManager.state_changed.is_connected(_refresh_account_row):
+		AccountManager.state_changed.disconnect(_refresh_account_row)
 	SettingsManager.flush_pending_save()
+
+func _on_account_link_pressed() -> void:
+	AccountManager.sign_in()
 
 # 튜토리얼을 다시 본다. tutorial_completed는 그대로 둔다 — 다시 보기로 들어온
 # 거라 끝까지 넘기면 어차피 다시 true로 저장되고, 중간에 나가도 다음 실행 때
 # 튜토리얼이 또 뜨면 안 되기 때문.
-func _on_account_link_pressed() -> void:
-	AccountManager.sign_in()
-
 func _on_tutorial_pressed() -> void:
 	get_tree().change_scene_to_file(TUTORIAL_SCENE)
 
@@ -459,7 +591,10 @@ func _on_challenge_toggle_pressed(button_pressed: bool) -> void:
 	else:
 		SettingsManager.challenge_mode_default = button_pressed
 		SettingsManager.save_settings()
-	_refresh()
+	# 취소했으면 버튼은 이미 눌린 모양이라 실제 값으로 되돌린다. 신호 없이 바꿔서
+	# 이 콜백이 다시 불리지 않게 한다.
+	_challenge_toggle.set_pressed_no_signal(SettingsManager.challenge_mode_default)
+	_style_toggle_button(_challenge_toggle, SettingsManager.challenge_mode_default)
 
 # 안드로이드 하드웨어 뒤로가기. project.godot의 quit_on_go_back을 껐기 때문에
 # 화면마다 직접 받아야 한다(안 받으면 버튼이 먹통이 된다).

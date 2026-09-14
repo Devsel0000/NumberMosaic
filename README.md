@@ -19,6 +19,8 @@
 | [기획안.md](./기획안.md) | 2026-08-26 원본 요구사항 — **당시 기록이라 고치지 않는다**(현재 상태는 이 README) |
 | [docs/account-plan.md](./docs/account-plan.md) | 구글 계정 연결 설계와 구현 진행 상황 |
 | [docs/privacy-policy.md](./docs/privacy-policy.md) | 개인정보처리방침 **초안**(게시 전, 채워야 할 자리 있음) |
+| [docs/asset-specs.md](./docs/asset-specs.md) | 테마 사진·아이콘·스토어 그래픽·음악·효과음·글꼴의 **포맷과 규격** |
+| [docs/design/README.md](./docs/design/README.md) | 원본 목업(당시 기록)과 현재 화면 캡처(`screens/`) |
 | [backend/leaderboard/README.md](./backend/leaderboard/README.md) | 데일리 시드·순위 API, 부정 제출 방지, 신고 검수 절차 |
 | [backend/shop/README.md](./backend/shop/README.md) | 픽·결제·광고 보상 API, Play Console 상품 등록 절차 |
 | [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) | 서드파티 출처·라이선스 판단 근거(개발자용). 사용자에게 보여주는 고지는 앱 안 "오픈소스 라이선스" 화면 |
@@ -185,6 +187,9 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
 - 한 유저는 (데일리 퍼즐 날짜 × 난이도)당 **처음 성공한 한 줄만** 유지한다. 더 빠른
   기록으로 갱신되지 않는다 — 같은 판을 연습한 뒤 다시 푸는 걸 막기 위함
   (`backend/leaderboard/README.md`의 "데일리 재도전 정책").
+- **점수는 8일만 보관한다**(서버가 하루 한 번 정리). 리더보드 화면이 최근 7일 탭만
+  보여주기 때문이다. 토큰·신고·보상 흔적의 기간은 각 `backend/*/README.md`의
+  "보관 기간 정리" 절.
 - **부정 제출 방지**: 퍼즐 시작 시 서버가 `(uid, 날짜, 난이도, 시드, nonce)`를 서명한
   1회용 토큰을 시드와 함께 내려주고(`GET /daily`), 제출 시(`POST /scores`) 그 토큰을
   점수 기록과 같은 트랜잭션에서 소비한다 — 서버를 안 거친 curl 조작과 토큰 재사용을
@@ -252,9 +257,13 @@ GameOver/PuzzleComplete 전부 목업 기준으로 재작성됨** — `scripts/u
   서버가 구글과 직접 교환해 확인한다. auth code는 1회용이라 워커마다 새로 받는다.
 - **두 워커가 모두 연결됐을 때만 계정 id로 갈아탄다.** 한쪽만 연결된 채 갈아타면
   아직 연결 안 된 쪽에는 계정 id로 묻게 돼서, 동의한 적 없는 남의 잔액·기록이 화면에 뜬다.
-- **아직 안 되는 것**: 계정에 이미 데이터가 있을 때 어느 쪽으로 이어갈지 고르는
-  **충돌 선택 화면이 없어서** 그 경우 `CONFLICT` 상태로 멈춘다. 클라우드 세이브
-  (Snapshot), 연결 해제, 계정 삭제 요청 경로도 없다. **실기에서 로그인해본 적이 없다.**
+- **계정에 이미 기록이 있으면 사용자가 고른다.** 설정 화면에 두 쪽 요약(픽·보유 아이템·
+  최근 데일리 완료·최근 최고 기록)을 나란히 보여주고 "구글 계정 기록으로 계속"(기기 쪽
+  픽이 안 보이게 되므로 확인을 한 번 더 받는다) / "이 기기 기록으로 계속" 중 고른다.
+  합치지 않고, 어느 쪽을 골라도 서버에서 지우는 건 없다. "이 기기로 계속"은 기억해서
+  앱을 켤 때마다 다시 묻지 않고, 설정의 "연결"을 누르면 다시 고를 수 있다.
+- **아직 안 되는 것**: 클라우드 세이브(Snapshot), 연결 해제, 계정 삭제 요청 경로.
+  **실기에서 로그인해본 적이 없다.**
 
 ### 10. 프로필 (`scripts/ui/main.gd`)
 
@@ -321,11 +330,11 @@ assets/sounds/     배경음악 2곡(nocturne/moonlight.mp3, 14MB) + 효과음(s
 assets/legal/      앱 안 "오픈소스 라이선스" 화면이 읽는 고지 텍스트
                    (.txt라 export_presets.cfg의 include_filter가 있어야 APK에 들어간다)
 docs/design/       Claude Design 목업 소스(.dc.html) — 화면 재작성 기준
-                   Customize/Shop은 현재 구조와 어긋나 있다(남은 일 F절)
-docs/              계정 설계(account-plan.md), 개인정보처리방침 초안, 가격표(pricing.xlsx)
+                   당시 기록이라 고치지 않는다. 지금 화면은 docs/design/screens/
+docs/              계정 설계, 개인정보처리방침 초안, 에셋 규격(asset-specs.md), 가격표(pricing.xlsx)
 backend/leaderboard/  리더보드 API (Cloudflare Workers + D1) — 배포 절차는 해당 README
 backend/shop/          상점 결제 검증 API (Cloudflare Workers + D1) — 배포 절차는 해당 README
-tools/             Godot 헤드리스 검사·테스트(godot-check.sh). .gdignore로 내보내기에서 제외
+tools/             검사·테스트 — godot-check.sh(클라이언트), backend-check.sh(서버). .gdignore로 내보내기에서 제외
 export_presets.cfg 안드로이드 빌드 정의(패키지명·권한·아키텍처). 키스토어 비밀번호는 넣지 말 것
 CHANGELOG.md       남은 일 + 변경 이력
 CLAUDE.md          이 저장소에서 코드를 고칠 때의 규칙
@@ -389,3 +398,6 @@ bash tools/godot-check.sh
 Godot이 4.6.1이 아니면 `project.godot`의 `config/features`가 그 버전으로 다시 써집니다.
 이 스크립트는 임시 복사본에서 돌기 때문에 저장소를 건드리지 않습니다.
 데스크톱 헤드리스까지라 터치·안드로이드 플러그인·실기 레이아웃은 검증하지 못합니다.
+
+서버(Workers) 코드는 `bash tools/backend-check.sh`로 문법과 보관 기간 정리 작업을
+검사합니다(Node 18 이상). 가짜 DB로 호출하므로 배포된 서버는 건드리지 않습니다.

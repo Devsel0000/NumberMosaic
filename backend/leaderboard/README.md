@@ -162,6 +162,29 @@ npx wrangler d1 execute mosaic-leaderboard --remote \
 상태로 Worker를 먼저 배포해도 제출은 정상 동작하지만(잠금 조회 실패 = 잠기지 않음),
 잠금이 먹지 않는다.
 
+## 보관 기간 정리 (cron)
+
+하루 한 번(UTC 18:17 = 한국 03:17) `wrangler.toml`의 `[triggers]`가 `scheduled()`를 불러
+오래된 행을 지운다(`src/index.js`의 `runRetentionCleanup`).
+
+| 표 | 지우는 기준 | 근거 |
+|---|---|---|
+| `scores` | 퍼즐 날짜가 **8일** 지난 행 | 리더보드 화면이 최근 7일 탭을 보여준다 + 기기·UTC 날짜 경계 1일 |
+| `used_daily_tokens` | **48시간** 지난 nonce | 토큰 유효기간이 24시간이라 그 뒤론 재사용 자체가 불가능 |
+| `reports` | **처리 끝난(resolved)** 것 중 30일 지난 행 | 처리 안 된 신고는 절대 지우지 않는다 |
+
+`nickname_locks`·`linked_devices`는 기간이 아니라 상태라 지우지 않는다.
+
+⚠️ 점수를 8일만 두므로 **계정 충돌 요약의 `clears`/`best_seconds`도 최근 기록만** 센다
+(화면에도 "최근"이라고 적었다). 리더보드 탭을 늘리면 `SCORE_RETENTION_DAYS`도 같이 늘릴 것.
+
+- cron은 **배포해야** 등록된다(`npm run deploy`). 등록 확인은 Cloudflare 대시보드 →
+  Workers → mosaic-leaderboard → Settings → Triggers.
+- 실행 로그는 `npx wrangler tail`로 본다(`retention cleanup: scores=… …` 한 줄).
+- 로컬에서 미리 돌려보려면 `npx wrangler dev --test-scheduled` 후
+  `curl "http://127.0.0.1:8787/__scheduled?cron=17+18+*+*+*"`.
+- 코드만 검사하려면 저장소 루트에서 `bash tools/backend-check.sh`(가짜 DB로 호출, 서버 무관).
+
 ## API
 
 ### `GET /daily?uid=...&date=YYYYMMDD`

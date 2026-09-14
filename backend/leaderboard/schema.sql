@@ -26,8 +26,8 @@ CREATE INDEX IF NOT EXISTS idx_scores_rank_lookup
 -- 이미 있으면(PRIMARY KEY 충돌) 그 토큰으로는 다시 제출할 수 없다 —
 -- 네트워크에서 토큰을 캡처해 더 빠른 시간으로 재제출하는 리플레이를 막는다.
 --
--- 정리(선택): 토큰 유효기간이 24시간이므로 그보다 오래된 줄은 지워도 된다.
---   DELETE FROM used_daily_tokens WHERE used_at < strftime('%s','now') - 172800;
+-- 정리: 하루 한 번 cron이 48시간 지난 줄을 지운다(src/index.js의 runRetentionCleanup).
+-- scores(8일)·처리 끝난 reports(30일)도 같은 작업이 정리한다.
 CREATE TABLE IF NOT EXISTS used_daily_tokens (
   nonce TEXT PRIMARY KEY,
   uid TEXT NOT NULL,

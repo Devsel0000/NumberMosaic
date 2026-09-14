@@ -1071,7 +1071,44 @@ async function handleLinkAccount(request, env) {
 	return json(resp);
 }
 
+// ---------- 보관 기간 정리 (cron — wrangler.toml [triggers]) ----------
+//
+// 중복 지급을 막으려고 남기는 "흔적" 표만 지운다. 하루 한 번.
+//   - used_reward_tokens: 보상 토큰 유효기간(24시간)이 지나면 nonce가 다시 쓰일 수 없다.
+//   - daily_rewards / ad_rewards: 보상 날짜는 오늘 ±1일만 받는다(withinDateSlop /
+//     todayUtc). 그보다 오래된 날짜의 행은 다시 조회될 일이 없다. 여유를 둬 3일.
+//
+// ⚠️ **돈이 걸린 기록은 지우지 않는다**: purchases(같은 purchase_token 재지급 방지 —
+// 지우면 옛 영수증으로 픽을 다시 받을 수 있다), pix_spends(차감 원장 — 환불 분쟁 근거),
+// pix_balances / owned_items / ad_removal(현재 상태), linked_devices. 여기 추가하지 말 것.
+const USED_REWARD_TOKEN_RETENTION_SECONDS = 2 * 24 * 3600;
+const REWARD_DEDUP_RETENTION_DAYS = 3;
+
+function utcDateStringDaysAgo(days) {
+	const d = new Date(Date.now() - days * 86400000);
+	return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+async function runRetentionCleanup(env) {
+	const now = Math.floor(Date.now() / 1000);
+	const cutoffDate = utcDateStringDaysAgo(REWARD_DEDUP_RETENTION_DAYS);
+	// reward_date는 "YYYYMMDD" 문자열이라 사전순 비교가 곧 날짜 비교다.
+	const results = await env.mosaic_shop.batch([
+		env.mosaic_shop
+			.prepare("DELETE FROM used_reward_tokens WHERE used_at < ?1")
+			.bind(now - USED_REWARD_TOKEN_RETENTION_SECONDS),
+		env.mosaic_shop.prepare("DELETE FROM daily_rewards WHERE reward_date < ?1").bind(cutoffDate),
+		env.mosaic_shop.prepare("DELETE FROM ad_rewards WHERE reward_date < ?1").bind(cutoffDate),
+	]);
+	const [tokens, daily, ads] = results.map((r) => r?.meta?.changes ?? 0);
+	console.log(`retention cleanup: used_reward_tokens=${tokens} daily_rewards=${daily} ad_rewards=${ads}`);
+}
+
 export default {
+	async scheduled(_event, env, ctx) {
+		ctx.waitUntil(runRetentionCleanup(env));
+	},
+
 	async fetch(request, env) {
 		const url = new URL(request.url);
 

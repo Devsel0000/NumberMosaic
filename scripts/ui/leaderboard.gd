@@ -1,18 +1,24 @@
 extends Control
 
-# main.gd/settings.gd와 같은 방식(코드로 전체 조립 + 상태 바뀌면 통째로 다시 그림)
-# 으로 작성. LeaderboardClient(backend/leaderboard/README.md)가 백엔드 미배포
-# 상태면 아무 요청도 안 보내므로, 그 경우엔 예전과 같은 "아직 순위가 없어요"
-# 안내로 자연히 대체된다(고장난 것처럼 보이지 않게).
+# 코드로 전체를 조립하는 화면. LeaderboardClient(backend/leaderboard/README.md)가 백엔드
+# 미배포 상태면 아무 요청도 안 보내므로, 그 경우엔 "아직 순위가 없어요" 안내로 자연히
+# 대체된다(고장난 것처럼 보이지 않게).
 #
 # 데일리 퍼즐은 요일로 난이도가 고정돼 있어서(GameManager.daily_difficulty_for_weekday
 # — 전 세계가 같은 판을 풀어야 리더보드 비교가 의미 있음) 여기서 난이도를 따로
 # 고를 필요가 없다. 대신 최근 7일 중 어느 날짜를 볼지 탭으로 고른다.
+#
+# ⚠️ 뼈대(_build_shell)는 한 번만 만든다. 날짜 탭을 누르거나 응답이 오면 탭 버튼
+# 모양과 목록 자리(_content_slot)의 자식만 바꾼다. 예전엔 로딩 → 결과가 올 때마다
+# 화면을 통째로 다시 그려서, 날짜 탭 줄의 가로 스크롤과 목록의 세로 스크롤이 매번
+# 처음으로 튀었다. 통째로 다시 그리는 구조로 되돌리지 말 것.
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
 const SHOP_SCENE := "res://scenes/Shop.tscn"
 const SETTINGS_SCENE := "res://scenes/Settings.tscn"
+# 서버는 점수를 8일치 보관한다(backend/leaderboard의 SCORE_RETENTION_DAYS). 탭을
+# 늘리면 오래된 날짜는 늘 비어 보이니 서버 쪽 보관 기간도 같이 늘릴 것.
 const DATE_TAB_COUNT := 7
 
 enum LoadState { LOADING, LOADED, FAILED, UNCONFIGURED }
@@ -22,17 +28,24 @@ var _date_tabs: Array = []
 var _selected_index: int = 0
 var _state: LoadState = LoadState.UNCONFIGURED
 var _result: Dictionary = {}
-# 화면을 통째로 다시 그려도 살아남아야 하는 토스트 전용 레이어.
+# 토스트 전용 레이어. 목록을 갈아끼워도 토스트가 휩쓸려 사라지지 않게 따로 둔다.
 var _toast_layer: CanvasLayer
+
+var _tab_buttons: Array[Button] = []
+var _difficulty_label: Label
+var _scroll: ScrollContainer
+var _content_slot: MarginContainer
 
 func _ready() -> void:
 	_toast_layer = CanvasLayer.new()
 	add_child(_toast_layer)
 	_colors = Palette.current()
 	_date_tabs = _build_date_tabs()
+	_build_shell()
 	LeaderboardClient.scores_fetched.connect(_on_scores_fetched)
 	LeaderboardClient.fetch_failed.connect(_on_fetch_failed)
 	LeaderboardClient.report_finished.connect(_on_report_finished)
+	_update_tab_styles()
 	_refresh_data()
 
 # 오늘부터 6일 전까지, 날짜별로 그날의 고정 난이도까지 미리 계산해둔다
@@ -60,10 +73,10 @@ func _selected_tab() -> Dictionary:
 func _refresh_data() -> void:
 	if not LeaderboardClient.is_configured():
 		_state = LoadState.UNCONFIGURED
-		_rebuild()
+		_refresh_content()
 		return
 	_state = LoadState.LOADING
-	_rebuild()
+	_refresh_content()
 	var tab := _selected_tab()
 	# 난이도는 서버가 날짜에서 유도하므로 날짜만 보낸다.
 	LeaderboardClient.fetch_scores(tab["date"])
@@ -74,17 +87,17 @@ func _on_scores_fetched(result: Dictionary) -> void:
 		return  # 탭을 빠르게 바꿔서 이전 요청 응답이 늦게 온 경우 — 지금 탭과 안 맞으면 버린다.
 	_result = result
 	_state = LoadState.LOADED
-	_rebuild()
+	_refresh_content()
 
 func _on_fetch_failed() -> void:
 	_state = LoadState.FAILED
-	_rebuild()
+	_refresh_content()
 
-func _rebuild() -> void:
-	UIKit.clear_children(self, _toast_layer)
-	_build_ui()
+func _refresh_content() -> void:
+	UIKit.clear_children(_content_slot)
+	_content_slot.add_child(_build_content())
 
-func _build_ui() -> void:
+func _build_shell() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 
@@ -104,20 +117,18 @@ func _build_ui() -> void:
 	root.add_child(_build_top_bar())
 	root.add_child(_build_date_tab_bar())
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	UIKit.hide_scrollbars(scroll)
-	root.add_child(scroll)
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIKit.hide_scrollbars(_scroll)
+	root.add_child(_scroll)
 
-	var margin := MarginContainer.new()
+	_content_slot = MarginContainer.new()
 	for side in ["margin_left", "margin_right"]:
-		margin.add_theme_constant_override(side, 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(margin)
-
-	margin.add_child(_build_content())
+		_content_slot.add_theme_constant_override(side, 20)
+	_content_slot.add_theme_constant_override("margin_bottom", 20)
+	_content_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_content_slot)
 
 	# 하단 탭바는 root의 마지막 자식. 위의 ScrollContainer가 SIZE_EXPAND_FILL이라
 	# 남는 높이를 다 먹고, 탭바는 자기 높이만큼만 차지하며 바닥에 붙는다.
@@ -161,25 +172,23 @@ func _build_date_tab_bar() -> VBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	UIKit.hide_scrollbars(scroll)
-	scroll.custom_minimum_size = Vector2(0, 40)
+	scroll.custom_minimum_size = Vector2(0, UIKit.MIN_TOUCH)
 	outer_margin.add_child(scroll)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	scroll.add_child(row)
 
+	_tab_buttons.clear()
 	for i in _date_tabs.size():
 		var tab: Dictionary = _date_tabs[i]
-		var active: bool = i == _selected_index
 		var button := Button.new()
 		button.text = tab["label"]
 		button.focus_mode = Control.FOCUS_NONE
 		button.custom_minimum_size = Vector2(52, UIKit.MIN_TOUCH)
-		var bg: Color = _colors.accent if active else _colors.bg_surface
-		var font_color: Color = _colors.text_oninverse if active else _colors.text_secondary
-		UIKit.apply_flat_button(button, bg, font_color, 999, Color(0, 0, 0, 0) if active else _colors.grid_line, 0 if active else 1)
 		button.pressed.connect(_on_date_tab_selected.bind(i))
 		row.add_child(button)
+		_tab_buttons.append(button)
 
 	var subtitle_margin := MarginContainer.new()
 	for side in ["margin_left", "margin_right"]:
@@ -187,10 +196,20 @@ func _build_date_tab_bar() -> VBoxContainer:
 	subtitle_margin.add_theme_constant_override("margin_bottom", 10)
 	block.add_child(subtitle_margin)
 
-	var difficulty_label: String = SettingsManager.difficulty_label(_selected_tab()["difficulty"])
-	subtitle_margin.add_child(UIKit.styled_label("이 날의 난이도: %s" % difficulty_label, _colors.text_secondary, 11))
+	_difficulty_label = UIKit.styled_label("", _colors.text_secondary, 11)
+	subtitle_margin.add_child(_difficulty_label)
 
 	return block
+
+# 선택된 탭만 강조색으로, 난이도 안내 줄도 선택된 날짜에 맞춘다.
+func _update_tab_styles() -> void:
+	for i in _tab_buttons.size():
+		var active: bool = i == _selected_index
+		var bg: Color = _colors.accent if active else _colors.bg_surface
+		var font_color: Color = _colors.text_oninverse if active else _colors.text_secondary
+		UIKit.apply_flat_button(_tab_buttons[i], bg, font_color, 999, Color(0, 0, 0, 0) if active else _colors.grid_line, 0 if active else 1)
+	var difficulty_label: String = SettingsManager.difficulty_label(_selected_tab()["difficulty"])
+	_difficulty_label.text = "이 날의 난이도: %s" % difficulty_label
 
 func _build_content() -> Control:
 	match _state:
@@ -336,9 +355,13 @@ func _build_entry_row(entry: Dictionary, is_me: bool) -> PanelContainer:
 
 	return panel
 
-
 func _on_date_tab_selected(index: int) -> void:
-	_selected_index = index
+	# 다른 날짜로 넘어갈 때만 목록을 맨 위로 올린다(새 목록이라 이전 위치는 의미가 없다).
+	# 같은 탭을 다시 누르면 새로고침만 하고 보고 있던 위치는 그대로 둔다.
+	if index != _selected_index:
+		_selected_index = index
+		_scroll.scroll_vertical = 0
+		_update_tab_styles()
 	_refresh_data()
 
 func _on_report_pressed(target_uid: String) -> void:

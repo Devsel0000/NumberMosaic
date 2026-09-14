@@ -47,3 +47,9 @@ PACKAGE_NAME = "com.devsel.dailymosaic"
 # client_id 자체는 비밀이 아니지만, 아직 값이 없는 상태에서 자리표시자를
 # 커밋해두면 그대로 배포될 수 있어서 시크릿으로 같이 넣는다. 둘 중 하나라도
 # 비어 있으면 /link-account는 503 account_linking_unconfigured로 정직하게 거절한다.
+
+# 하루 한 번 중복 지급 방지용 흔적 표(토큰·일일/광고 보상 날짜)를 정리한다
+# (src/index.js의 runRetentionCleanup). 돈이 걸린 기록은 지우지 않는다.
+# UTC 18:27 = 한국 새벽 03:27.
+[triggers]
+crons = ["27 18 * * *"]

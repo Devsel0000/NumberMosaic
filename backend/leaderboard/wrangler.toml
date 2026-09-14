@@ -41,3 +41,9 @@ namespace_id = "1002"
 # client_id 자체는 비밀이 아니지만, 아직 값이 없는 상태에서 자리표시자를
 # 커밋해두면 그대로 배포될 수 있어서 시크릿으로 같이 넣는다. 둘 중 하나라도
 # 비어 있으면 /link-account는 503 account_linking_unconfigured로 정직하게 거절한다.
+
+# 하루 한 번 보관 기간이 지난 점수·토큰·처리 끝난 신고를 지운다(src/index.js의
+# runRetentionCleanup). UTC 18:17 = 한국 새벽 03:17 — 사용자가 가장 적은 시간.
+# 정각을 피한 건 Cloudflare 전체 cron이 몰리는 시각이라서다.
+[triggers]
+crons = ["17 18 * * *"]

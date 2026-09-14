@@ -720,7 +720,51 @@ async function handleLinkAccount(request, env) {
 	return json(resp);
 }
 
+// ---------- 보관 기간 정리 (cron — wrangler.toml [triggers]) ----------
+//
+// 예전엔 정리 작업이 없어서 점수·토큰·신고가 무한히 쌓였다(schema.sql에 DELETE를
+// 주석으로만 적어뒀다). 하루 한 번 아래 기준으로 지운다.
+//
+// ⚠️ 기간을 줄이기 전에 기댄 곳을 확인할 것:
+//   - 점수: 리더보드 화면이 최근 7일 탭을 보여준다(leaderboard.gd DATE_TAB_COUNT).
+//     기기 날짜가 UTC보다 하루 늦을 수 있어서 하루를 더해 8일.
+//     계정 충돌 요약의 clears/best_seconds도 이 표에서 세므로 "최근 기록"이 된다.
+//   - 토큰 nonce: 토큰 유효기간이 24시간(TOKEN_VALID_SECONDS)이라 그보다 오래된
+//     nonce는 다시 쓰일 수 없다. 두 배 여유.
+//   - 신고: **처리 안 된 것(open)은 절대 지우지 않는다.** 처리 끝난 것만 30일 뒤.
+//     nickname_locks·linked_devices는 기간과 무관한 상태라 지우지 않는다.
+const SCORE_RETENTION_DAYS = 8;
+const USED_TOKEN_RETENTION_SECONDS = 2 * TOKEN_VALID_SECONDS;
+const RESOLVED_REPORT_RETENTION_SECONDS = 30 * 24 * 3600;
+
+function utcDateStringDaysAgo(days) {
+	const d = new Date(Date.now() - days * 86400000);
+	return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+async function runRetentionCleanup(env) {
+	const now = Math.floor(Date.now() / 1000);
+	// puzzle_date는 "YYYYMMDD" 문자열이라 사전순 비교가 곧 날짜 비교다.
+	const results = await env.mosaic_leaderboard.batch([
+		env.mosaic_leaderboard
+			.prepare("DELETE FROM scores WHERE puzzle_date < ?1")
+			.bind(utcDateStringDaysAgo(SCORE_RETENTION_DAYS)),
+		env.mosaic_leaderboard
+			.prepare("DELETE FROM used_daily_tokens WHERE used_at < ?1")
+			.bind(now - USED_TOKEN_RETENTION_SECONDS),
+		env.mosaic_leaderboard
+			.prepare("DELETE FROM reports WHERE status = 'resolved' AND created_at < ?1")
+			.bind(now - RESOLVED_REPORT_RETENTION_SECONDS),
+	]);
+	const [scores, tokens, reports] = results.map((r) => r?.meta?.changes ?? 0);
+	console.log(`retention cleanup: scores=${scores} used_daily_tokens=${tokens} resolved_reports=${reports}`);
+}
+
 export default {
+	async scheduled(_event, env, ctx) {
+		ctx.waitUntil(runRetentionCleanup(env));
+	},
+
 	async fetch(request, env) {
 		const url = new URL(request.url);
 

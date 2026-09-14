@@ -133,6 +133,23 @@ npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
 (`PRIVATE_KEY`는 JSON 키 파일의 `private_key` 값 전체를
 `-----BEGIN PRIVATE KEY-----`부터 그대로 붙여넣는다.)
 
+## 보관 기간 정리 (cron)
+
+하루 한 번(UTC 18:27 = 한국 03:27) `wrangler.toml`의 `[triggers]`가 `scheduled()`를 불러
+**중복 지급 방지용 흔적 표만** 정리한다(`src/index.js`의 `runRetentionCleanup`).
+
+| 표 | 지우는 기준 | 근거 |
+|---|---|---|
+| `used_reward_tokens` | **48시간** 지난 nonce | 보상 토큰 유효기간 24시간 |
+| `daily_rewards` | 보상 날짜가 **3일** 지난 행 | 보상 날짜는 오늘 ±1일만 받는다(`withinDateSlop`) |
+| `ad_rewards` | 보상 날짜가 **3일** 지난 행 | 광고 보상은 서버의 오늘(UTC) 날짜로만 센다 |
+
+⚠️ **돈이 걸린 기록은 지우지 않는다** — `purchases`(지우면 옛 영수증으로 픽을 다시 받을
+수 있다), `pix_spends`(환불 분쟁 근거), `pix_balances`·`owned_items`·`ad_removal`(현재 상태),
+`linked_devices`. `tools/backend-check.sh`가 이 표들을 건드리면 실패하도록 막고 있다.
+
+- cron은 **배포해야** 등록된다(`npm run deploy`). 로그는 `npx wrangler tail`.
+
 ## API
 
 ### `POST /verify-purchase`

@@ -92,6 +92,12 @@ var avatar_icon_id: String = "none"
 var device_uid: String = ""
 var account_id: String = ""
 
+# 계정 충돌 화면에서 "이 기기 기록으로 계속"을 골랐는지. true면 앱을 켤 때 자동
+# 로그인이 연결을 다시 시도하지 않는다 — 켤 때마다 같은 질문을 하지 않기 위함이다
+# (설계 4-3절: "선택은 기록해두고 매번 다시 묻지 않되, 설정에서 언제든 바꿀 수 있게").
+# 설정 화면에서 "연결"을 직접 누르면 풀린다(AccountManager.sign_in).
+var account_link_declined: bool = false
+
 # 서버에 실제로 보내는 식별자. 연결됐으면 계정 것, 아니면 기기 것.
 #
 # 이걸 계산 속성으로 둔 덕분에 서버를 부르는 20여 군데(ShopClient/
@@ -248,6 +254,7 @@ func save_settings() -> void:
 	config.set_value("profile", "avatar_icon_id", avatar_icon_id)
 	config.set_value("profile", "device_uid", device_uid)
 	config.set_value("profile", "account_id", account_id)
+	config.set_value("profile", "account_link_declined", account_link_declined)
 	# 옛 키를 계속 같이 쓴다. 지우면 이 버전을 한 번 켠 뒤 예전 빌드로 되돌렸을 때
 	# uid를 못 찾아 새로 발급하고, 그 사용자의 서버 데이터가 통째로 끊긴다.
 	# 한 줄이면 그 사고를 막는다 — 지우지 말 것.
@@ -289,3 +296,4 @@ func load_settings() -> void:
 	if device_uid == "":
 		device_uid = config.get_value("profile", "uid", "")
 	account_id = config.get_value("profile", "account_id", account_id)
+	account_link_declined = config.get_value("profile", "account_link_declined", account_link_declined)
