@@ -31,6 +31,13 @@ const FILL_PROBABILITY := 0.5
 const MIN_TRIVIAL_CLUES := 2
 const MAX_GENERATION_ATTEMPTS := 200
 
+# 논리만으로 풀리는 판을 MAX_GENERATION_ATTEMPTS번 안에 못 찾으면 null을 돌려준다.
+#
+# ⚠️ 예전엔 실패해도 마지막 시도를 그대로 반환했는데, 그 판은 _hide_clues()를
+# 건너뛰어 단서가 전부 보이는 데다 PuzzleSolver 검증도 통과 못 한 판이었다
+# (두 겹의 실패). 경고만 남기고 그 판을 내보내도록 되돌리지 말 것 — 호출부가
+# null을 보고 다른 시드로 다시 만들거나(일반 판) 실패를 알린다(데일리).
+# GameManager._generate_in_thread 참고.
 static func generate(seed_value: int, size: int, clue_reveal_ratio: float) -> PuzzleModel:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
@@ -49,9 +56,10 @@ static func generate(seed_value: int, size: int, clue_reveal_ratio: float) -> Pu
 			break
 
 	if not solved:
-		push_warning("PuzzleGenerator: %d번 시도해도 논리만으로 풀리는 퍼즐을 찾지 못했습니다 (size=%d). 마지막 시도로 대체합니다." % [MAX_GENERATION_ATTEMPTS, size])
-	else:
-		_hide_clues(model, rng, clue_reveal_ratio)
+		push_warning("PuzzleGenerator: %d번 시도해도 논리만으로 풀리는 퍼즐을 찾지 못했습니다 (seed=%d, size=%d)." % [MAX_GENERATION_ATTEMPTS, seed_value, size])
+		return null
+
+	_hide_clues(model, rng, clue_reveal_ratio)
 
 	model.cell_states = _empty_cell_states(size)
 	model.memo_colors = _empty_memo_colors(size)

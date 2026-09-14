@@ -8,12 +8,17 @@
 
 config_version=5
 
+[admob]
+
+general/android/app_id="ca-app-pub-1484344204408921~7833765665"
+
 [application]
 
-config/name="Mosaic Challenge"
+config/name="데일리모자이크"
 config/description="무한 생성 모자이크 퍼즐 게임 (Simon Tatham's Portable Puzzle Collection의 Mosaic 규칙 기반, MIT License)"
 run/main_scene="res://scenes/Splash.tscn"
-config/features=PackedStringArray("4.5", "Mobile")
+config/quit_on_go_back=false
+config/features=PackedStringArray("4.6", "Mobile")
 config/icon="res://icon.svg"
 
 [autoload]
@@ -22,14 +27,33 @@ GameManager="*res://scripts/autoload/GameManager.gd"
 SettingsManager="*res://scripts/autoload/SettingsManager.gd"
 SaveManager="*res://scripts/autoload/SaveManager.gd"
 StatsManager="*res://scripts/autoload/StatsManager.gd"
+MusicManager="*res://scripts/autoload/MusicManager.gd"
+SfxManager="*res://scripts/autoload/SfxManager.gd"
+LeaderboardClient="*res://scripts/autoload/LeaderboardClient.gd"
+ShopClient="*res://scripts/autoload/ShopClient.gd"
+IAPManager="*res://scripts/autoload/IAPManager.gd"
+AdManager="*res://scripts/autoload/AdManager.gd"
+GodotPlayGameServices="*uid://ditroi3pt3nvc"
+AccountManager="*res://scripts/autoload/AccountManager.gd"
 
 [display]
 
-window/size/viewport_width=540
-window/size/viewport_height=960
+window/size/viewport_width=384
+window/size/viewport_height=683
+window/size/window_width_override=768
+window/size/window_height_override=1366
+window/energy_saving/keep_screen_on=false
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation="portrait"
+window/handheld/orientation=1
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/GodotGooglePlayBilling/plugin.cfg", "res://addons/GodotPlayGameServices/plugin.cfg", "res://addons/admob/plugin.cfg")
+
+[internationalization]
+
+locale/translations=PackedStringArray("res://addons/admob/gdscript/sample/translations/admob_sample.en.translation", "res://addons/admob/gdscript/sample/translations/admob_sample.pt_BR.translation", "res://addons/admob/gdscript/sample/translations/admob_sample.es.translation", "res://addons/admob/gdscript/sample/translations/admob_sample.zh_CN.translation", "res://addons/admob/gdscript/sample/translations/admob_sample.ja.translation")
 
 [rendering]
 

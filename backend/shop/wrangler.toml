@@ -1,0 +1,55 @@
+name = "mosaic-shop"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+[[d1_databases]]
+binding = "mosaic_shop"
+database_name = "mosaic-shop"
+database_id = "d754096d-377a-4b46-b383-d27c934de2c0"
+
+# Cloudflare Workers Rate Limiting API 바인딩. leaderboard/wrangler.toml과
+# 같은 이유로 IP를 키로 쓴다 — backend/leaderboard/wrangler.toml의 주석 참고.
+# period는 10 또는 60만 가능(Cloudflare 제약).
+[[ratelimits]]
+name = "RATE_LIMITER_STRICT"
+namespace_id = "2001"
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[ratelimits]]
+name = "RATE_LIMITER_LENIENT"
+namespace_id = "2002"
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+[vars]
+# Play Console의 앱 패키지명 (예: "com.example.mosaicchallenge").
+PACKAGE_NAME = "com.devsel.dailymosaic"
+
+# 아래 값들은 평문 vars가 아니라 반드시 시크릿으로 등록한다:
+#   npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_EMAIL
+#   npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
+# (Play Console > API 액세스에서 연결한 GCP 서비스 계정의 JSON 키 파일에서 값을 가져온다.
+#  private_key는 -----BEGIN PRIVATE KEY-----...----- 전체를 그대로 붙여넣는다.)
+#   npx wrangler secret put SHOP_HMAC_SECRET
+# (일일 보상 토큰 서명용 — 무작위 문자열 아무거나. 예:
+#  python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+
+# 계정 연결(POST /link-account)용 Google Play Games OAuth 자격증명.
+# 아래 둘도 평문 vars가 아니라 반드시 시크릿으로 등록한다:
+#   npx wrangler secret put PGS_OAUTH_CLIENT_ID
+#   npx wrangler secret put PGS_OAUTH_CLIENT_SECRET
+# (Play Console > Play Games Services > 구성 > 사용자 인증 정보에서 만든
+#  **웹 애플리케이션** 클라이언트의 값. 안드로이드 클라이언트가 아니다 —
+#  안드로이드 쪽에는 시크릿이 없어서 auth code 교환을 못 한다.)
+# client_id 자체는 비밀이 아니지만, 아직 값이 없는 상태에서 자리표시자를
+# 커밋해두면 그대로 배포될 수 있어서 시크릿으로 같이 넣는다. 둘 중 하나라도
+# 비어 있으면 /link-account는 503 account_linking_unconfigured로 정직하게 거절한다.
+
+# 하루 한 번 중복 지급 방지용 흔적 표(토큰·일일/광고 보상 날짜)를 정리한다
+# (src/index.js의 runRetentionCleanup). 돈이 걸린 기록은 지우지 않는다.
+# UTC 18:27 = 한국 새벽 03:27.
+[triggers]
+crons = ["27 18 * * *"]

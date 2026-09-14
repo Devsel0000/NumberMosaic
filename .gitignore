@@ -1,8 +1,18 @@
 # Godot 4 generated/local files
 .godot/
 .import/
-export_presets.cfg
 *.translation
+
+# export_presets.cfg는 **버전 관리한다**(예전엔 제외했었음).
+# 이게 없으면 새로 받은 사람이 안드로이드 빌드를 아예 할 수 없다 — 패키지명·
+# INTERNET 권한·아키텍처 같은 빌드 정의가 전부 여기 들어 있다.
+#
+# ⚠️ 대신 **키스토어 비밀번호를 이 파일에 절대 넣지 말 것.** Godot 내보내기
+# 대화창에 비밀번호를 타이핑하면 여기 평문으로 저장된다. 릴리스 서명은
+# 환경 변수를 쓴다:
+#   GODOT_ANDROID_KEYSTORE_RELEASE_PATH
+#   GODOT_ANDROID_KEYSTORE_RELEASE_USER
+#   GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD
 
 # Mono/C# (unused, but ignore just in case)
 .mono/
@@ -17,7 +27,30 @@ Thumbs.db
 *.swp
 
 # Build/export output
+# APK/AAB는 경로와 무관하게 제외한다. 내보내기 경로를 build/ 밖으로 바꾸는 순간
+# 145MB짜리 산출물이 저장소에 들어가기 때문이다(실제로 한 번 그랬다).
+*.apk
+*.aab
+*.apk.idsig
+*.aab.idsig
 build/
 export/
 android/build/
 android/.gradle/
+
+# Cloudflare Workers backends (backend/leaderboard, backend/shop)
+backend/*/node_modules/
+backend/*/.wrangler/
+backend/*/package-lock.json
+backend/*/.dev.vars
+
+# 테마 텍스처 원본 사진 (합계 58.5MB, 최대 8918x5096).
+# 게임에는 가공본(assets/themes/*.jpg, 1080x1920, 0.77MB)만 쓴다. 원본은 텍스처를
+# 다시 구울 때만 필요하므로 로컬에만 두고 저장소에는 넣지 않는다.
+# 다시 구우려면: 중앙 9:16 크롭 -> 1080x1920 -> 휘도 대역 압축 -> 저장본 실측
+# (CHANGELOG.md의 "assets/themes/" 절 참고).
+assets/themes/_source/
+
+# 음원 원본 (합계 98MB). 게임에 들어가는 건 가공본 assets/sounds/*.mp3(9.4MB)뿐이다.
+# 테마 텍스처 원본과 같은 정책 — 다시 인코딩할 때만 필요하므로 로컬에만 둔다.
+assets/sounds/raw/

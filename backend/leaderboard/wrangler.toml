@@ -1,0 +1,49 @@
+name = "mosaic-leaderboard"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+# `npx wrangler d1 create mosaic-leaderboard` 실행 후 나오는 database_id를 아래에
+# 채워넣는다. 이 값이 비어있으면 배포가 실패한다.
+[[d1_databases]]
+binding = "mosaic_leaderboard"
+database_name = "mosaic-leaderboard"
+database_id = "d0ded4b3-a277-4494-947b-94943ca2a53f"
+
+# Cloudflare Workers Rate Limiting API 바인딩. 계정 시스템이 없어서 uid는
+# 클라이언트가 마음대로 새로 만들 수 있으므로(rotating uid로 우회 가능) IP를
+# 키로 쓴다 — Cloudflare 문서는 보통 IP 대신 안정적인 식별자를 권장하지만,
+# 여기선 "믿을 수 있는 식별자" 자체가 없어서(계정이 없음) IP가 그나마 가장
+# 우회하기 어려운 신호다. CGNAT로 여러 사용자가 같은 IP를 공유하면 오탐이
+# 생길 수 있지만, 이 프로젝트 규모의 정상 트래픽량에서는 문제가 되지 않을
+# 만큼 한도를 넉넉히 잡았다(src/index.js의 checkRateLimit 참고).
+# period는 10 또는 60만 가능(Cloudflare 제약).
+[[ratelimits]]
+name = "RATE_LIMITER_STRICT"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[ratelimits]]
+name = "RATE_LIMITER_LENIENT"
+namespace_id = "1002"
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+# 계정 연결(POST /link-account)용 Google Play Games OAuth 자격증명.
+# 아래 둘도 평문 vars가 아니라 반드시 시크릿으로 등록한다:
+#   npx wrangler secret put PGS_OAUTH_CLIENT_ID
+#   npx wrangler secret put PGS_OAUTH_CLIENT_SECRET
+# (Play Console > Play Games Services > 구성 > 사용자 인증 정보에서 만든
+#  **웹 애플리케이션** 클라이언트의 값. 안드로이드 클라이언트가 아니다 —
+#  안드로이드 쪽에는 시크릿이 없어서 auth code 교환을 못 한다.)
+# client_id 자체는 비밀이 아니지만, 아직 값이 없는 상태에서 자리표시자를
+# 커밋해두면 그대로 배포될 수 있어서 시크릿으로 같이 넣는다. 둘 중 하나라도
+# 비어 있으면 /link-account는 503 account_linking_unconfigured로 정직하게 거절한다.
+
+# 하루 한 번 보관 기간이 지난 점수·토큰·처리 끝난 신고를 지운다(src/index.js의
+# runRetentionCleanup). UTC 18:17 = 한국 새벽 03:17 — 사용자가 가장 적은 시간.
+# 정각을 피한 건 Cloudflare 전체 cron이 몰리는 시각이라서다.
+[triggers]
+crons = ["17 18 * * *"]

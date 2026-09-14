@@ -29,59 +29,66 @@
 </helmet>
 <div style="width:390px; height:844px; background:var(--bg-base); display:flex; flex-direction:column; overflow:hidden; position:relative;">
 
-  <div style="display:flex; flex-direction:column; gap:22px; padding:28px 20px 12px 20px; flex:1 1 auto; overflow:hidden;">
+  <div style="display:flex; flex-direction:column; gap:18px; padding:28px 20px 12px 20px; flex:1 1 auto; overflow:hidden;">
 
+    <!-- Header: title + leaderboard + profile -->
     <div style="display:flex; align-items:center; justify-content:space-between;">
       <div style="font-size:22px; font-weight:900; color:var(--text-primary); letter-spacing:-0.3px;">모자이크 챌린지</div>
-      <div style="width:36px; height:36px; border-radius:999px; background:var(--bg-surface); display:flex; align-items:center; justify-content:center;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c0-3.5 3.5-6 8-6s8 2.5 8 6"></path></svg>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <div style="display:flex; align-items:center; gap:6px; padding:8px 12px; border-radius:999px; background:var(--bg-surface);">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7"></rect><rect x="10" y="8" width="4" height="12"></rect><rect x="16" y="4" width="4" height="16"></rect></svg>
+          <span style="font-size:12px; font-weight:700; color:var(--text-secondary);">리더보드</span>
+        </div>
+        <div onClick="{{toggleProfile}}" style="width:36px; height:36px; border-radius:999px; background:var(--bg-surface); display:flex; align-items:center; justify-content:center; flex-shrink:0; cursor:pointer;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c0-3.5 3.5-6 8-6s8 2.5 8 6"></path></svg>
+        </div>
       </div>
     </div>
 
     <!-- Daily puzzle card -->
-    <div style="display:flex; flex-direction:column; gap:12px; padding:22px; border-radius:22px; background:var(--bg-inverse);">
+    <div style="display:flex; flex-direction:column; gap:14px; padding:20px; border-radius:22px; background:var(--bg-inverse);">
       <div style="display:flex; align-items:center; justify-content:space-between;">
         <div style="font-size:17px; font-weight:700; color:var(--text-oninverse);">오늘의 데일리 퍼즐</div>
         <div style="padding:4px 10px; border-radius:999px; background:rgba(247,243,236,0.14); font-size:11px; font-weight:700; color:var(--text-oninverse);">DAY 42</div>
       </div>
-      <div style="font-size:13px; color:var(--text-oninverse); opacity:0.72;">10×10 · 실수 5회 제한 도전 모드</div>
-      <div style="font-size:12px; color:var(--text-oninverse); opacity:0.5;">전 세계 1,204명 도전 중</div>
-      <div style="display:flex; align-items:center; justify-content:center; gap:8px; margin-top:6px; padding:13px; border-radius:999px; background:var(--accent);">
-        <span style="font-size:15px; font-weight:700; color:var(--text-oninverse);">도전하기</span>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-oninverse)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg>
-      </div>
-    </div>
-
-    <!-- New game -->
-    <div style="display:flex; flex-direction:column; gap:12px;">
-      <div style="font-size:15px; font-weight:700; color:var(--text-primary);">새 게임</div>
-      <div style="display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:10px;">
-        <div style="display:flex; flex-direction:column; gap:3px; padding:14px; border-radius:16px; background:var(--bg-surface); border:1px solid var(--grid-line);">
-          <div style="font-size:14px; font-weight:700; color:var(--text-primary);">쉬움</div>
-          <div style="font-size:11px; color:var(--text-secondary);">6×6 · 여유로운 클루</div>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:14px;">
+        <div style="display:flex; flex-direction:column; gap:4px; min-width:0;">
+          <div style="font-size:13px; color:var(--text-oninverse); opacity:0.72;">10×10 · 실수 5회 제한 도전 모드</div>
+          <div style="font-size:12px; color:var(--text-oninverse); opacity:0.5;">전 세계 1,204명 도전 중</div>
         </div>
-        <div style="display:flex; flex-direction:column; gap:3px; padding:14px; border-radius:16px; background:var(--accent);">
-          <div style="font-size:14px; font-weight:700; color:var(--text-oninverse);">보통</div>
-          <div style="font-size:11px; color:var(--text-oninverse); opacity:0.8;">8×8 · 표준</div>
-        </div>
-        <div style="display:flex; flex-direction:column; gap:3px; padding:14px; border-radius:16px; background:var(--bg-surface); border:1px solid var(--grid-line);">
-          <div style="font-size:14px; font-weight:700; color:var(--text-primary);">어려움</div>
-          <div style="font-size:11px; color:var(--text-secondary);">12×12 · 도전적</div>
-        </div>
-        <div style="display:flex; flex-direction:column; gap:3px; padding:14px; border-radius:16px; background:var(--bg-surface); border:1px solid var(--grid-line);">
-          <div style="font-size:14px; font-weight:700; color:var(--text-primary);">커스텀</div>
-          <div style="font-size:11px; color:var(--text-secondary);">직접 설정</div>
+        <div style="flex-shrink:0; display:flex; align-items:center; gap:6px; padding:11px 18px; border-radius:999px; background:var(--accent);">
+          <span style="font-size:14px; font-weight:700; color:var(--text-oninverse);">도전하기</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-oninverse)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"></path></svg>
         </div>
       </div>
     </div>
 
-    <!-- Recent record -->
-    <div style="display:flex; align-items:center; justify-content:space-between; padding:16px; border-radius:16px; background:var(--bg-surface);">
-      <div style="display:flex; flex-direction:column; gap:4px;">
-        <div style="font-size:11px; color:var(--text-secondary);">최근 기록 · 보통 난이도</div>
-        <div style="font-size:18px; font-weight:700; color:var(--text-primary);">3분 42초</div>
+    <!-- Flexible spacer: pushes the primary actions down to the tab bar -->
+    <div style="flex:1 1 auto;"></div>
+
+    <!-- New game (expands upward) + Continue -->
+    <div style="display:flex; flex-direction:column; gap:12px; flex-shrink:0;">
+
+      <div style="max-height:{{panelMaxHeight}}px; opacity:{{panelOpacity}}; overflow:hidden; transition:max-height 0.28s ease, opacity 0.22s ease;">
+        <div style="display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; padding-bottom:12px;">
+          <sc-for list="{{presets}}" as="p" hint-placeholder-count="4">
+            <div style="display:flex; flex-direction:column; gap:3px; padding:14px; border-radius:16px; background:var(--bg-surface); border:1px solid var(--grid-line);">
+              <div style="font-size:14px; font-weight:700; color:var(--text-primary);">{{p.name}}</div>
+              <div style="font-size:11px; color:var(--text-secondary);">{{p.desc}}</div>
+            </div>
+          </sc-for>
+        </div>
       </div>
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l4-6 4 3 5-8 5 5"></path></svg>
+
+      <div onClick="{{toggleNewGame}}" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:16px; border-radius:999px; background:var(--accent); cursor:pointer;">
+        <span style="font-size:15px; font-weight:700; color:var(--text-oninverse);">새 게임</span>
+        <svg style="transform:rotate({{chevronDeg}}deg); transition:transform 0.25s ease;" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-oninverse)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>
+      </div>
+
+      <div style="display:flex; align-items:center; justify-content:center; gap:8px; padding:16px; border-radius:999px; background:var(--bg-surface); border:1px solid var(--grid-line);">
+        <span style="font-size:15px; font-weight:700; color:var(--text-primary);">이어하기</span>
+      </div>
+
     </div>
 
   </div>
@@ -89,12 +96,12 @@
   <!-- Tab bar -->
   <div style="display:flex; align-items:center; padding:10px 12px 26px 12px; background:var(--bg-surface); border-top:1px solid var(--grid-line);">
     <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:4px;">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"></path><path d="M5 10v10h5v-6h4v6h5V10"></path></svg>
-      <div style="font-size:11px; font-weight:700; color:var(--accent);">홈</div>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"></path><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"></path></svg>
+      <div style="font-size:11px; color:var(--text-secondary);">꾸미기</div>
     </div>
     <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:4px;">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7"></rect><rect x="10" y="8" width="4" height="12"></rect><rect x="16" y="4" width="4" height="16"></rect></svg>
-      <div style="font-size:11px; color:var(--text-secondary);">리더보드</div>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"></path><path d="M5 10v10h5v-6h4v6h5V10"></path></svg>
+      <div style="font-size:11px; font-weight:700; color:var(--accent);">홈</div>
     </div>
     <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:4px;">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"></line><circle cx="15" cy="7" r="2"></circle><line x1="4" y1="14" x2="20" y2="14"></line><circle cx="9" cy="14" r="2"></circle><line x1="4" y1="21" x2="20" y2="21"></line><circle cx="13" cy="21" r="2"></circle></svg>
@@ -102,7 +109,75 @@
     </div>
   </div>
 
+  <!-- Profile modal -->
+  <div onClick="{{toggleProfile}}" style="position:absolute; inset:0; background:rgba(43,42,40,0.55); opacity:{{overlayOpacity}}; pointer-events:{{overlayPointer}}; transition:opacity 0.2s ease; display:flex; align-items:center; justify-content:center; padding:28px;">
+    <div onClick="{{stopClick}}" style="width:100%; max-width:310px; background:var(--bg-surface); border-radius:24px; padding:24px; display:flex; flex-direction:column; align-items:center; gap:14px; transform:scale({{modalScale}}); transition:transform 0.2s ease;">
+
+      <div style="width:64px; height:64px; border-radius:999px; background:var(--bg-base); display:flex; align-items:center; justify-content:center;">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c0-3.5 3.5-6 8-6s8 2.5 8 6"></path></svg>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span style="font-size:17px; font-weight:900; color:var(--text-primary);">퍼즐러니</span>
+        <div style="width:26px; height:26px; border-radius:999px; background:var(--bg-base); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+        </div>
+      </div>
+
+      <div style="font-size:12px; color:var(--text-secondary); margin-top:-8px;">UID 8842-1907</div>
+
+      <div style="width:100%; height:1px; background:var(--grid-line);"></div>
+
+      <div style="display:flex; width:100%; gap:8px;">
+        <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:3px; padding:12px 4px; border-radius:14px; background:var(--bg-base);">
+          <div style="font-size:16px; font-weight:900; color:var(--text-primary);">128</div>
+          <div style="font-size:10px; color:var(--text-secondary);">총 클리어</div>
+        </div>
+        <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:3px; padding:12px 4px; border-radius:14px; background:var(--bg-base);">
+          <div style="font-size:16px; font-weight:900; color:var(--text-primary);">7일</div>
+          <div style="font-size:10px; color:var(--text-secondary);">연속 도전</div>
+        </div>
+        <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:3px; padding:12px 4px; border-radius:14px; background:var(--bg-base);">
+          <div style="font-size:16px; font-weight:900; color:var(--text-primary);">2:14</div>
+          <div style="font-size:10px; color:var(--text-secondary);">베스트 기록</div>
+        </div>
+      </div>
+
+      <div onClick="{{toggleProfile}}" style="width:100%; margin-top:4px; padding:15px; border-radius:999px; background:var(--accent); text-align:center; cursor:pointer;">
+        <span style="font-size:15px; font-weight:700; color:var(--text-oninverse);">확인</span>
+      </div>
+
+    </div>
+  </div>
+
 </div>
 </x-dc>
+<script data-dc-script data-props='{}'>
+class Component extends DCLogic {
+  renderVals() {
+    const self = this;
+    const open = !!this.state.newGameOpen;
+    const profileOpen = !!this.state.profileOpen;
+    const presets = [
+      { name: "쉬움", desc: "6×6 · 여유로운 클루" },
+      { name: "보통", desc: "8×8 · 표준" },
+      { name: "어려움", desc: "12×12 · 도전적" },
+      { name: "커스텀", desc: "직접 설정" }
+    ];
+    return {
+      presets: presets,
+      panelMaxHeight: open ? 220 : 0,
+      panelOpacity: open ? 1 : 0,
+      chevronDeg: open ? 180 : 0,
+      toggleNewGame: function () { self.setState({ newGameOpen: !open }); },
+      overlayOpacity: profileOpen ? 1 : 0,
+      overlayPointer: profileOpen ? "auto" : "none",
+      modalScale: profileOpen ? 1 : 0.92,
+      toggleProfile: function () { self.setState({ profileOpen: !profileOpen }); },
+      stopClick: function (e) { if (e && e.stopPropagation) e.stopPropagation(); }
+    };
+  }
+}
+</script>
 </body>
 </html>
