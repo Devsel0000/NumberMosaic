@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 서버(Cloudflare Workers) 코드 검사: 문법 검사 + 보관 기간 정리 cron 테스트.
+# 서버(Cloudflare Workers) 코드 검사: 문법 검사 + 보관 기간 정리 cron 테스트 + 클라이언트/서버 가격 일치.
 # 실제 D1이나 배포된 서버는 건드리지 않는다(가짜 DB로 호출).
 #
 # 사용법:  bash tools/backend-check.sh     (Node 18 이상 필요)
@@ -19,6 +19,8 @@ mkdir -p "$WORK"
 cp "$ROOT/backend/leaderboard/src/index.js" "$WORK/leaderboard.mjs"
 cp "$ROOT/backend/shop/src/index.js" "$WORK/shop.mjs"
 cp "$ROOT/tools/backend_check/cron_test.mjs" "$WORK/"
+cp "$ROOT/tools/backend_check/price_parity_test.mjs" "$WORK/"
+cp "$ROOT/scripts/ui/customize_presets.gd" "$ROOT/scripts/ui/shop.gd" "$WORK/"
 
 status=0
 echo "== syntax"
@@ -27,6 +29,8 @@ for w in leaderboard shop; do
 done
 echo "== cron retention test"
 (cd "$WORK" && node cron_test.mjs) || status=1
+echo "== price parity (client vs server)"
+(cd "$WORK" && node price_parity_test.mjs) || status=1
 
 [ $status -eq 0 ] && echo "== ALL OK" || echo "== FAILED"
 exit $status

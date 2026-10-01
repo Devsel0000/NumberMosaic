@@ -30,7 +30,7 @@ const PRESETS := {
 var difficulty: Difficulty = Difficulty.NORMAL
 var grid_size: int = 12
 # 생성된 클루 중 최소 이 비율만큼은 화면에 남긴다 (낮을수록 클루를 많이 숨겨 어려워짐).
-# PuzzleGenerator._hide_clues()가 소비한다.
+# PuzzleGenerator.generate()가 소비한다(목표 공개 개수 = 전체 단서 × 이 비율).
 var clue_reveal_ratio: float = 0.55
 var challenge_mode_default: bool = false
 var tutorial_completed: bool = false
