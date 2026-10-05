@@ -24,9 +24,9 @@ const TOAST_SECONDS := 1.6
 # pricing.xlsx의 "유료 픽 구매" 표 그대로 — backend/shop/src/index.js의
 # PIX_AMOUNTS와 반드시 맞춰야 한다.
 const PIX_PACKS := [
-	{"amount": "100 픽", "price": "1,100원", "popular": false, "sku": "pix_100"},
-	{"amount": "400 픽", "price": "3,300원", "popular": true, "sku": "pix_400"},
-	{"amount": "800 픽", "price": "5,500원", "popular": false, "sku": "pix_800"},
+	{"amount": "100 픽", "price": "1,000원", "popular": false, "sku": "pix_100"},
+	{"amount": "400 픽", "price": "3,000원", "popular": true, "sku": "pix_400"},
+	{"amount": "800 픽", "price": "5,000원", "popular": false, "sku": "pix_800"},
 	{"amount": "2,000 픽", "price": "10,000원", "popular": false, "sku": "pix_2000"},
 ]
 
@@ -34,7 +34,7 @@ const PIX_PACKS := [
 # 가격은 부가세 포함 3,000원(사업자 확정값 — pricing.xlsx의 5,500원보다 우선).
 const AD_REMOVAL_SKU := "ad_removal_30d"
 const AD_REMOVAL_PRICE := "3,000원"
-const AD_REMOVAL_DAYS := 30
+const AD_REMOVAL_DAYS := 90
 
 var _colors: Dictionary
 # -1이면 "아직 안 불러옴"(칩에 숫자 대신 —가 나온다) — ShopClient가 배포 안
@@ -151,7 +151,7 @@ func _build_top_bar() -> MarginContainer:
 
 # 활성 상태면 남은 기간을 보여주고 "연장 구매"로, 아니면 "구매"로 문구만
 # 바꾼다 — 둘 다 같은 sku로 IAPManager.purchase()를 부른다. 서버(handleVerifyPurchase)
-# 가 이미 활성 상태에서 또 사면 지금부터가 아니라 "만료 시점부터 30일 연장"으로
+# 가 이미 활성 상태에서 또 사면 지금부터가 아니라 "만료 시점부터 90일 연장"으로
 # 처리해주므로 클라이언트는 버튼 문구만 신경 쓰면 된다.
 func _build_ad_removal_card() -> PanelContainer:
 	var panel := PanelContainer.new()

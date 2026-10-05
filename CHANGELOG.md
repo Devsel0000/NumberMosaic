@@ -244,6 +244,18 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 
 ## 미출시 (작업 중)
 
+**2026-10-06 · 픽 가격 1,000/3,000/5,000/10,000원, 광고 제거 90일 (소유자가 Play Console에 등록한 값)**
+
+- `scripts/ui/shop.gd` — 픽 팩 표시 가격 1,100/3,300/5,500 → 1,000/3,000/5,000원(2,000픽은 10,000원 그대로).
+  광고 제거 `AD_REMOVAL_DAYS` 30 → 90(문구 "90일간 전면광고가 뜨지 않아요"). 가격 3,000원 그대로.
+- `backend/shop/src/index.js` — `AD_REMOVAL_DAYS` 30 → 90. **상품 ID `ad_removal_30d`는 그대로** — Play 상품 ID는
+  지워도 재사용할 수 없어 바꿀 수 없다. 이름의 "30d"가 틀려 보여도 고치지 말 것.
+- `tools/backend_check/price_parity_test.mjs` — 서버/앱 광고 제거 일수 일치 검사 추가.
+- `backend/shop/README.md` — 상품 표 갱신, **서비스 계정 연결 절차를 현재 방식으로 다시 씀**: Play Console의
+  "API 액세스"에서 Cloud 프로젝트를 연결하던 방식은 없어졌고, Cloud에서 서비스 계정 + JSON 키를 만든 뒤 Play Console
+  "사용자 및 권한"에 그 이메일을 초대해 "재무 데이터 보기"를 준다. 소유자가 옛 안내대로 하다 막혔다.
+- 앱 표시 가격은 여전히 손으로 적은 값이다(콘솔 가격과 자동으로 맞춰지지 않는다). 서버 재배포 필요(90일).
+
 **2026-10-06 · Play 업로드용 서명 AAB — 업로드 키스토어 + 내보내기 설정 + 빌드 스크립트**
 
 - **업로드 키스토어를 이 PC에서 새로 만들었다:** `C:/Users/Devsel/keystores/dailymosaic-upload.jks`(alias `upload`,

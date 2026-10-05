@@ -39,8 +39,10 @@ const PIX_AMOUNTS = {
 	pix_2000: 2000,
 };
 
+// id의 "30d"는 처음 정한 기간이 남은 것이다. 2026-10-06 소유자 결정으로 90일이 됐지만 Play 상품 ID는
+// 바꿀 수 없어(만든 ID는 지워도 재사용 불가) 그대로 둔다. **id를 기간에 맞춰 바꾸지 말 것.**
 const AD_REMOVAL_SKU = "ad_removal_30d";
-const AD_REMOVAL_DAYS = 30;
+const AD_REMOVAL_DAYS = 90;
 
 // ---------- 픽으로 사는 코스메틱/힌트 ----------
 //
@@ -602,7 +604,7 @@ async function handleVerifyPurchase(request, env) {
 	await creditPix(env, uid, pixToGrant);
 
 	if (sku === AD_REMOVAL_SKU) {
-		// 이미 활성 상태에서 또 사면 지금부터가 아니라 만료 시점부터 30일 연장.
+		// 이미 활성 상태에서 또 사면 지금부터가 아니라 만료 시점부터 AD_REMOVAL_DAYS(90일) 연장.
 		const currentExpiry = await getAdRemovalExpiry(env, uid);
 		const base = currentExpiry && currentExpiry > verifiedAt ? currentExpiry : verifiedAt;
 		const newExpiry = base + AD_REMOVAL_DAYS * 86400;

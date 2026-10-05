@@ -44,5 +44,11 @@ const clientMilestones = {};
 }
 ok(Object.keys(serverMilestones).length > 0, "server has MONTHLY_MILESTONE_PIX");
 ok(JSON.stringify(serverMilestones) === JSON.stringify(clientMilestones), `monthly milestones: server ${JSON.stringify(serverMilestones)} == client ${JSON.stringify(clientMilestones)}`);
+// 광고 제거 기간: 상점 문구("N일간 전면광고가 뜨지 않아요") == 서버 연장 일수
+{
+	const server = Number((shopSrc.match(/const AD_REMOVAL_DAYS = (\d+);/) || [])[1]);
+	const client = Number((shopUi.match(/const AD_REMOVAL_DAYS := (\d+)/) || [])[1]);
+	ok(server > 0 && server === client, `ad removal days: server ${server} == client ${client}`);
+}
 console.log(`PRICE PARITY — failures: ${fail}`);
 process.exit(fail ? 1 : 0);
