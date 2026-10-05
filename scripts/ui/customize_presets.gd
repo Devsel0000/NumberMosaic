@@ -39,7 +39,8 @@ const BACKGROUNDS := [
 	{"id": "color_bg_charcoal_rose", "name": "차콜 로즈", "color": "#4A3540", "text_primary": "#F7F3EC", "text_secondary": "#6B5560", "clue_fully_used": "#8F6B7A", "cell_default": "#6B505C", "price": 80},
 	{"id": "bg_wood", "name": "월넛", "color": "#40261A", "text_primary": "#F5EDE2", "text_secondary": "#6B5540", "clue_fully_used": "#B08F6E", "cell_default": "#5A4032", "unlocked_by": "theme_wood",
 		"texture": "res://assets/themes/wood.jpg", "thumb": "res://assets/themes/thumb/wood.jpg"},
-	{"id": "bg_leaf", "name": "세이지 리프", "color": "#E3EDD9", "text_primary": "#22301F", "text_secondary": "#4B5C42", "clue_fully_used": "#8FA87E", "cell_default": "#EAE3D3", "unlocked_by": "theme_leaf"},
+	{"id": "bg_leaf", "name": "세이지 리프", "color": "#E3EDD9", "text_primary": "#22301F", "text_secondary": "#4B5C42", "clue_fully_used": "#8FA87E", "cell_default": "#EAE3D3", "unlocked_by": "theme_leaf",
+		"texture": "res://assets/themes/leaf.jpg", "thumb": "res://assets/themes/thumb/leaf.jpg"},
 	{"id": "bg_water", "name": "쉘로우", "color": "#9AB9C9", "text_primary": "#12242E", "text_secondary": "#3E5765", "clue_fully_used": "#5E8AA3", "cell_default": "#DCE9F0", "unlocked_by": "theme_water",
 		"texture": "res://assets/themes/water.jpg", "thumb": "res://assets/themes/thumb/water.jpg"},
 	{"id": "bg_metal", "name": "건메탈", "color": "#3E3E3E", "text_primary": "#EDEFF1", "text_secondary": "#4A5158", "clue_fully_used": "#7E9AA6", "cell_default": "#5A6068", "unlocked_by": "theme_metal",
@@ -106,11 +107,10 @@ const EMPTY_COLORS := [
 # 4개가 개별 색 목록에서도 같이 열린다(낱개 60~80픽 × 4 = 240~320픽이지만,
 # 이 색들은 낱개로는 아예 안 파는 전용색이다).
 #
-# 나무/물/메탈은 배경 프리셋에 "texture"(게임 화면 배경 전체에 깔리는 사진)와
-# "thumb"(꾸미기 타일/팝업용 160x160 정사각 축소본)를 갖고 있다. 나뭇잎은 아직
-# 소스 이미지가 없어서 평면 색상만 쓴다 — assets/themes/leaf.jpg와
-# thumb/leaf.jpg를 넣고 bg_leaf에 두 필드만 추가하면 그대로 동작한다(폰트/BGM과
-# 같은 방식으로, 파일이 없으면 조용히 평면 색상으로 남는다).
+# 사진 테마는 배경 프리셋에 "texture"(게임 화면 배경 전체에 깔리는 사진)와
+# "thumb"(꾸미기 타일/팝업용 160x160 정사각 축소본)를 갖는다. 둘 다
+# tools/bake_theme.py로 굽는다(글자색과의 대비를 저장본에서 검증). 파일이 없으면
+# 폰트/BGM과 같은 방식으로 조용히 평면 색상으로 남는다.
 #
 # 텍스처는 칸(cell)에는 쓰지 않는다. 칸 위 클루 숫자는 고정 글자색
 # (Palette.CELL_FILLED_FONT / CELL_WHITE_FONT)으로 그려지는데, 사진은 픽셀마다

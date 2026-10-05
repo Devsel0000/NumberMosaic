@@ -54,11 +54,11 @@ git은 `master`보다 `ui-redesign-and-customization`이 앞서 있다(PR로 합
 | 알림 | 🟡 코드 완료. 실기 미검증 |
 | 개인정보처리방침 | 🔴 초안만 있음 — URL 없음(스토어 등록 필수) |
 | 스토어 자산(아이콘·그래픽·스크린샷·설명) | 🔴 없음 |
-| 나뭇잎 테마 | 🔴 이미지 없음(아래 E, **판매 중이면 문제**) |
+| 나뭇잎 테마 | ✅ 사진 적용(2026-10-05). 실기 미확인 |
 
 **지금 가장 먼저 할 일(순서대로):** ① 개인정보처리방침 게시 → ② 결제 프로필·상품 5개 등록 →
 ③ 서명 AAB를 내부 테스트에 올리고 **실기 한 번 돌려보기**(C·D의 미검증 항목이 거의 전부 여기서
-풀린다) → ④ 스토어 자산 → ⑤ 나뭇잎 테마 처리.
+풀린다) → ④ 스토어 자산. (⑤ 나뭇잎 테마는 2026-10-05 해결)
 
 ### A. 출시 차단 — 고치기 전엔 스토어에 올리면 안 되는 것
 
@@ -169,7 +169,8 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
       (화면 문구가 "준비 중"이라고 밝히고 있으므로 거짓말은 아니다.)
       `[2026-09-14]` 푸시 서버 없이 기기 자체 예약 알림으로도 되지만, Godot에 내장 API가
       없어 **안드로이드 알림 플러그인을 새로 골라 붙여야 한다** — 결정 필요.
-- [ ] 🔴 **나뭇잎 테마를 800픽에 팔고 있는데 이미지가 없다**(2026-10-01 점검). 출시 전에 ⓐ 이미지를
+- [x] ~~🔴 **나뭇잎 테마를 800픽에 팔고 있는데 이미지가 없다**(2026-10-01 점검).~~ → 2026-10-05
+      Unsplash 사진을 구워 `bg_leaf`에 연결(아래 미출시 항목). 실기 화면은 미확인. 출시 전에 ⓐ 이미지를
       넣거나 ⓑ 이미지가 들어올 때까지 목록에서 뺄 것 — 지금 상태로 두면 "되는 척"이다.
       **id `theme_leaf`와 서버 가격은 바꾸지 말 것.** 아래는 당시 기록:
       **나뭇잎 테마 이미지가 없다** — `assets/themes/leaf.jpg`(1080×1920)와
@@ -234,6 +235,47 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 
 ## 미출시 (작업 중)
 
+**2026-10-05 · 나뭇잎 테마에 사진 적용 — 800픽에 평면 색만 주던 문제 해결**
+
+- `tools/bake_theme.py` — 신규. 9:16 중앙 크롭 → 1080×1920 → 휘도 대역 압축 → JPEG q82 저장 →
+  **저장본을 다시 읽어** 글자색과의 최저 대비 측정(4.5 미만이면 실패, 4.9 못 넘으면 대역을 좁혀
+  최대 10번 다시 굽는다). 썸네일 160×160도 같이. 2026-09-06에 손으로 하던 절차를 나머지 7종에
+  다시 쓰려고 스크립트로 남겼다. 밝힐 때 넘치는 채널은 흰색과 섞어 휘도를 맞춘다(채널 클립만
+  하면 진한 초록 잎이 목표 휘도에 못 미친다).
+- `assets/themes/leaf.jpg`(208KB) + `thumb/leaf.jpg` + 두 `.import` — 신규. `.import`는 손으로
+  만들지 않고 `godot-check.sh`의 임시 복사본에서 Godot이 실제로 만든 걸 가져왔다(설정은 wood와 동일).
+  결과 `L=[0.311, 1.000]`, `#22301F` 최저 대비 **4.78** — 문서의 "5.0 여유"는 잎 가장자리
+  JPEG 링잉 때문에 못 채웠지만 4.5는 넘는다. **대역을 넓히지 말 것.**
+- `scripts/ui/customize_presets.gd` — `bg_leaf`에 `texture`/`thumb` 추가, "나뭇잎은 이미지 없음"
+  주석을 굽기 스크립트 안내로 교체. id·가격은 그대로.
+- `THIRD_PARTY_NOTICES.md` + `assets/legal/open_source_licenses.txt` — 사진 출처·Unsplash 라이선스 추가.
+- `README.md`, `docs/asset-specs.md` — "나뭇잎은 평면 색상/이미지 없음" 서술 갱신, 굽기 명령 안내.
+- 검증: `godot-check.sh` 전부 통과. **실기·에디터에서 화면은 아직 안 봤다.**
+
+**2026-10-05 · 테마 배경 원본 사진 8종 확보 (아직 앱에 안 붙임)**
+
+`assets/themes/_source/<이름>-source.jpg`에 원본 해상도로 받아뒀다(`.gitignore` 대상이라
+GitHub엔 없다 — 그래서 출처를 여기 남긴다). 전부 **Unsplash 무료 사진**(Unsplash+ 아님 —
+다운로드가 `images.unsplash.com/photo-…`로 떨어지는 것으로 확인). Unsplash 라이선스는 상업적
+사용 가능·출처 표기 불필요지만 **"크게 바꾸지 않은 사진 자체를 파는 것"은 금지**다. 퍼즐판이
+덮이고 밝기 대역으로 다시 굽는 배경이라 해당하지 않는다고 봤다(판단 근거로 남김).
+Pixabay·Pexels는 자동 접근을 막아(403) 이번엔 못 썼다.
+
+| 파일 | 원본 | 작가 | 크기 | 밝기 대역 |
+|---|---|---|---|---|
+| `leaf-source.jpg` | https://unsplash.com/photos/-_VkKpSNpuk | Eugene Golovesov | 2304×3072 | 밝게(L≥0.33) — **판매 중인 나뭇잎 테마용** |
+| `marble-source.jpg` | https://unsplash.com/photos/8LT2mY6gxLY | Brandon Stecz | 2550×3300 | 밝게 |
+| `cherry-source.jpg` | https://unsplash.com/photos/RlxP6WGmfP0 | Mak | 3541×5311 | 밝게 |
+| `sky-source.jpg` | https://unsplash.com/photos/kIr8e-01eAw | Sonny Mauricio | 4160×6240 | 밝게 |
+| `sand-source.jpg` | https://unsplash.com/photos/70jt7XnbOxE | mae black | 4000×6000 | 밝게 |
+| `snow-source.jpg` | https://unsplash.com/photos/rZzl0_iM9zo | John Feng | 4672×6541 | 밝게 |
+| `night-source.jpg` | https://unsplash.com/photos/xFNqNE6Lnn4 | Tengyart | 4495×6538 | 어둡게(L≤0.13) |
+| `slate-source.jpg` | https://unsplash.com/photos/Iy9IxIJ9WvM | Sebastian Schuster | 3888×5184 | 어둡게 |
+
+전부 세로이고 9:16으로 잘라도 짧은 변이 1080px 이상 남는다(`docs/asset-specs.md` 1절).
+나뭇잎 외 7종은 아직 테마 id·가격·색 세트가 없다 — **정하기 전엔 상점에 올리지 말 것.**
+앱에 넣을 때 `THIRD_PARTY_NOTICES.md` + `assets/legal/open_source_licenses.txt`에 출처를 같이 적는다.
+
 **2026-10-01 · 전체 점검 — 가격 일치 자동 검사, 옛 서술 정리, 설정 보강**
 
 점검 방법: 전 스크립트 컴파일·퍼즐·서버 검사 재실행 + 문서와 코드 대조. 코드 버그는 못 찾았고
@@ -245,7 +287,8 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
   (CLAUDE.md). 새 상품을 한쪽에만 넣어도 잡힌다. 가격표 형식(`const X = {…};`, `id: 숫자`)을
   바꾸면 이 검사의 정규식도 같이 고칠 것.
 - **`.gitattributes` 신설** — `*.sh`를 LF로 고정. `core.autocrlf=true`인 Windows 체크아웃에서
-  검사 스크립트가 CRLF가 되면 bash가 `set -euo pipefail`에서 죽는다.
+  검사 스크립트가 CRLF가 되면 bash가 `set -euo pipefail
+`에서 죽는다.
 - **`export_presets.cfg`** — `gradle_build/min_sdk` `""` → `"26"`. README는 처음부터 "Android 8.0
   (API 26) 이상"이라 적었는데 설정이 비어 있어 엔진 기본값(24)으로 빌드되고 있었다.
   ⚠️ **다음 APK 빌드에서 Gradle이 통과하는지 확인할 것**(이 PC에서는 빌드 미실행).

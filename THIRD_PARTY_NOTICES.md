@@ -119,3 +119,11 @@ Google의 `oss-licenses-plugin`을 Gradle에 붙이는 방법이 있다 — 필�
   같은 음원이라도 **어느 나라에 배포하느냐에 따라 결론이 달라진다.**
 - 가장 안전한 선택은 지금처럼 **녹음 자체가 자유롭게 공개된 음원**(Musopen,
   Classicals.de 등)을 쓰는 것이다. 위 두 곡이 그렇다.
+
+## 테마 배경 사진 (`assets/themes/leaf.jpg`)
+
+- 나뭇잎: Eugene Golovesov, https://unsplash.com/photos/-_VkKpSNpuk
+- 라이선스: Unsplash License (https://unsplash.com/license) — 상업적 사용·수정 가능, 출처 표기
+  의무 없음. 단 **크게 바꾸지 않은 사진 자체를 파는 것**과 비슷한 사진 서비스를 만드는 것은
+  금지. 앱에서는 9:16 크롭 + 밝기 대역 압축(`tools/bake_theme.py`)해 퍼즐 배경으로만 쓴다.
+- 나무·물·메탈 사진은 프로젝트 소유자가 넣어준 원본이다.
