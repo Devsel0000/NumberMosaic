@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <rect width="128" height="128" fill="#2b2b2b"/>
-  <g fill="#f2f2f2">
-    <rect x="8" y="8" width="24" height="24"/>
-    <rect x="48" y="8" width="24" height="24"/>
-    <rect x="88" y="32" width="24" height="24"/>
-    <rect x="8" y="56" width="24" height="24"/>
-    <rect x="56" y="56" width="24" height="24"/>
-    <rect x="24" y="88" width="24" height="24"/>
-    <rect x="72" y="88" width="24" height="24"/>
-  </g>
+  <rect width="128" height="128" fill="#F7F3EC"/>
+  <rect x="17.92" y="17.92" width="27.03" height="27.03" rx="5.41" fill="#2B2A28"/>
+  <rect x="50.48" y="17.92" width="27.03" height="27.03" rx="5.41" fill="#E4DECE"/>
+  <rect x="83.05" y="17.92" width="27.03" height="27.03" rx="5.41" fill="#2B2A28"/>
+  <rect x="17.92" y="50.48" width="27.03" height="27.03" rx="5.41" fill="#E4DECE"/>
+  <rect x="50.48" y="50.48" width="27.03" height="27.03" rx="5.41" fill="#CC6B49"/>
+  <rect x="83.05" y="50.48" width="27.03" height="27.03" rx="5.41" fill="#E4DECE"/>
+  <rect x="17.92" y="83.05" width="27.03" height="27.03" rx="5.41" fill="#2B2A28"/>
+  <rect x="50.48" y="83.05" width="27.03" height="27.03" rx="5.41" fill="#E4DECE"/>
+  <rect x="83.05" y="83.05" width="27.03" height="27.03" rx="5.41" fill="#2B2A28"/>
 </svg>

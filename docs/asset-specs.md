@@ -86,8 +86,11 @@
 
 ## 2. 앱 아이콘
 
-근거: `export_presets.cfg`의 `launcher_icons/*`(지금 전부 비어 있음 → Godot 기본 아이콘으로
-나간다), `project.godot`의 `config/icon`(임시 128×128 SVG).
+근거: `export_presets.cfg`의 `launcher_icons/*`, `project.godot`의 `config/icon`.
+
+**지금 있는 것(2026-10-05):** `python tools/make_icon.py`가 아래 규격 전부와 `icon.svg`를 코드로 그린다
+(3×3 모자이크 — 크림 바탕, 차콜 칸 4개, 가운데 테라코타). 결과는 `assets/icon/`, 런처 4종은
+`export_presets.cfg`에 연결돼 있다. 디자이너 원본으로 바꿀 땐 같은 파일 이름으로 덮어쓰면 된다.
 
 **원본 하나로 전부 만든다:** 1024×1024 PNG, 투명 배경, 그림은 가운데 원 안에. 아래는 그
 원본에서 뽑을 결과물이다.
