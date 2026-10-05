@@ -62,10 +62,10 @@ func _ready() -> void:
 	var config := RequestConfiguration.new()
 	config.test_device_ids = TEST_DEVICE_IDS
 	# 광고 내용 등급 상한. 지정 안 하면(기본) 성인 대상(MA) 광고까지 나온다 — 2026-10-06 실기에서 실제로
-	# 성인 광고가 떴다. 전 연령 퍼즐이라 PG(보호자 지도 수준)로 막는다. G로 더 낮추면 광고 채움률·수익이
+	# 성인 광고가 떴다. T(청소년)로 막는다 — 소유자 결정. PG/G로 낮추면 더 안전하지만 광고 채움률·수익이
 	# 떨어진다. AdMob 콘솔의 "차단 관리 → 광고 콘텐츠 등급"에도 같은 값을 걸어두면 이중으로 막힌다.
 	# **지우지 말 것.**
-	config.max_ad_content_rating = RequestConfiguration.MAX_AD_CONTENT_RATING_PG
+	config.max_ad_content_rating = RequestConfiguration.MAX_AD_CONTENT_RATING_T
 	MobileAds.set_request_configuration(config)
 
 	var listener := OnInitializationCompleteListener.new()
