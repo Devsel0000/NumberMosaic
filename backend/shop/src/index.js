@@ -493,11 +493,15 @@ async function handleBalance(request, env) {
 
 // ---------- 유료 구매 (Google Play Billing 검증) ----------
 
+// pem: JSON 키 파일의 private_key 값. JSON 안에서 복사하면 줄바꿈이 실제 줄바꿈이 아니라 글자 그대로
+// "\n"(역슬래시+n)로 들어온다(2026-10-06 소유자가 실제로 그렇게 등록했다). 그것도 같이 지운다 —
+// 안 지우면 atob이 역슬래시에서 터져 모든 결제 검증이 verification_request_failed가 된다.
 async function importPrivateKey(pem) {
 	const body = pem
+		.replace(/\\n/g, "")
 		.replace(/-----BEGIN PRIVATE KEY-----/, "")
 		.replace(/-----END PRIVATE KEY-----/, "")
-		.replace(/\s/g, "");
+		.replace(/[\s"]/g, "");
 	const der = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
 	return crypto.subtle.importKey(
 		"pkcs8",
@@ -1345,7 +1349,7 @@ async function runRetentionCleanup(env) {
 	console.log(`retention cleanup: used_reward_tokens=${tokens} daily_rewards=${daily} daily_challenge=${dailyChallenge} ad_rewards=${ads}`);
 }
 
-export { nextStreak, countBack, previousMonthStartUtc, grantMonthlyMilestones };
+export { importPrivateKey, nextStreak, countBack, previousMonthStartUtc, grantMonthlyMilestones };
 
 export default {
 	async scheduled(_event, env, ctx) {

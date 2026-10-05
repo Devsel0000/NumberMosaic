@@ -144,8 +144,11 @@ npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_EMAIL
 npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
 ```
 
-(`PRIVATE_KEY`는 JSON 키 파일의 `private_key` 값 전체를
-`-----BEGIN PRIVATE KEY-----`부터 그대로 붙여넣는다.)
+(`PRIVATE_KEY`는 JSON 키 파일의 `private_key` 값을 `-----BEGIN PRIVATE KEY-----`부터 `END` 줄까지
+붙여넣는다. JSON에서 복사해 줄바꿈이 `
+` 글자로 들어가도, 앞뒤 따옴표가 붙어도 서버가 걸러 읽는다
+(`importPrivateKey`, 2026-10-06 — 그 전엔 `
+` 글자가 섞이면 모든 결제 검증이 실패했다).)
 
 ## 보관 기간 정리 (cron)
 

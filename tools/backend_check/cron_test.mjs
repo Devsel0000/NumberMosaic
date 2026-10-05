@@ -95,5 +95,17 @@ ok(typeof lb.fetch === "function" && typeof shop.fetch === "function", "fetch ha
 	ok((await grantMonthlyMilestones(env, "u", "20261028")).bonus === 50 + 100 + 200, "milestone: 28 plays -> remaining three");
 	ok(credited === 400 && granted.has("u:202610:7"), "milestone: month key is YYYYMM, total 400");
 }
+// 서비스 계정 키: JSON에서 복사한 그대로("\n" 글자, 앞뒤 따옴표)여도, 실제 줄바꿈이어도 읽혀야 한다.
+{
+	const { importPrivateKey } = await import("./shop.mjs");
+	const { generateKeyPairSync } = await import("node:crypto");
+	const pem = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
+	const escaped = pem.replace(/\n/g, "\\n");
+	for (const [name, v] of [["real newlines", pem], ["literal \\n (copied from JSON)", escaped], ["with quotes", `"${escaped}"`]]) {
+		let good = false;
+		try { good = !!(await importPrivateKey(v)); } catch (_e) {}
+		ok(good, `service account key parses: ${name}`);
+	}
+}
 console.log(`CRON TESTS — failures: ${fail}`);
 process.exit(fail ? 1 : 0);
