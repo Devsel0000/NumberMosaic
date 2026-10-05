@@ -148,6 +148,12 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 `[2026-09-11]` 플러그인 연동(코드)은 전부 끝났다. 남은 건 콘솔 작업과 실기 확인이다.
 
 - [ ] **결제 프로필**(Play Console → 설정) — 심사에 며칠~몇 주. 이게 없으면 상품을 못 판다.
+- [ ] 🔴 `[2026-10-06]` **Play 업로드 키 재설정 요청 중** — 버전 2 업로드가 "잘못된 키로 서명됨"으로 거절됐다.
+      Play에 등록된 업로드 키는 SHA1 `33:CA:3B:29:5D:52:31:6F:80:64:65:46:E5:4D:E5:34:47:F1:0B:FC` — 9월에 다른 PC에서
+      시도하다 만 업로드의 키(`C:/Users/kts64/keystores/`, 이 PC에 없음)로 보인다. 지금 키는 SHA1 `12:E1:6E:BE:…:7D:16:A5:D7`.
+      소유자가 Play Console → 앱 무결성 → 앱 서명 → "업로드 키 재설정 요청"에
+      `C:/Users/Devsel/keystores/upload_certificate.pem`(지금 키의 공개 인증서)을 올린다. **승인 전엔 AAB를 올릴 수 없다.**
+      승인 뒤 `dailymosaic.aab`(버전 2, 이미 빌드됨)를 그대로 올리면 된다. 예전 키를 찾으면 재설정 없이 그 키로 서명해도 된다.
 - [ ] `[2026-10-06]` **사업자등록번호 발급 대기 중** — 결제 쪽 진행 중 요구됨(소유자). 받을 때까지 유료 결제 테스트는 멈춤.
       광고·로그인·화면 등 결제가 아닌 실기 확인은 버전 2(테스트 기기 등록됨)로 계속할 수 있다.
 - [ ] **Play Console 상품 5개 등록** — `backend/shop/README.md`의 "Play Console 결제
@@ -280,8 +286,8 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 - **업로드 키스토어를 이 PC에서 새로 만들었다:** `C:/Users/Devsel/keystores/dailymosaic-upload.jks`(alias `upload`,
   RSA 2048, 10000일, SHA-256 `50:F3:5D:DD:…:7B:AD:82`). 비밀번호는 무작위 생성해 같은 폴더의
   `dailymosaic-upload-PASSWORD.txt`에 있다. **둘 다 저장소 밖이라 따로 백업해야 한다.** 2026-09-08 다른 PC
-  (`C:/Users/kts64/keystores/`)에서 만든 키는 이 PC에 없고, 소유자 말로는 Play에 올린 적이 없다 —
-  첫 업로드에 쓴 키가 Play의 업로드 키가 된다. 만약 그 키로 이미 올린 적이 있으면 이 AAB는 거절된다.
+  (`C:/Users/kts64/keystores/`)에서 만든 키는 이 PC에 없다. **정정(같은 날): 그 키로 이미 올린 적이 있었다** —
+  버전 2가 거절돼서 알았다. 업로드 키 재설정으로 해결한다(남은 일 맨 위). 버전 1 업로드가 된 것처럼 보였던 이유는 확인 못 함.
 - `export_presets.cfg` — `[preset.1]` "Android AAB" 추가(`export_format=1`, `dailymosaic.aab`, 나머지는 APK와 동일).
   APK 프리셋은 기기 직접 설치용으로 그대로 둔다. **다시 올릴 땐 두 프리셋의 `version/code`를 같이 올릴 것**(지금 1).
 - `tools/export-aab.sh` — 신규. 임시 복사본에서 서명 AAB를 내보내 루트 `dailymosaic.aab`(.gitignore 대상)로 복사한다.
