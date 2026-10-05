@@ -152,6 +152,7 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
       상품" 절에 ID·가격·주의사항 정리해뒀다. 전부 **관리형 상품(소모성)**이고
       **구독이 아니다**(`ad_removal_30d`도 소모성).
 - [ ] **릴리스 서명 AAB를 내부 테스트 트랙에 업로드** + **라이선스 테스트 계정 등록**.
+      AAB는 2026-10-06부터 `bash tools/export-aab.sh`로 만든다(업로드 키는 아래 미출시 항목).
       결제창은 트랙에 올린 빌드에서만 뜬다(로컬 디버그 APK로는 안 뜬다).
 - [x] ~~Play Billing 플러그인 설치 + `IAPManager.gd` 스텁 교체~~ → 2026-09-08
 - [x] ~~AdMob 플러그인 설치 + 광고 단위 생성~~ → 2026-09-08
@@ -237,6 +238,23 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 ---
 
 ## 미출시 (작업 중)
+
+**2026-10-06 · Play 업로드용 서명 AAB — 업로드 키스토어 + 내보내기 설정 + 빌드 스크립트**
+
+- **업로드 키스토어를 이 PC에서 새로 만들었다:** `C:/Users/Devsel/keystores/dailymosaic-upload.jks`(alias `upload`,
+  RSA 2048, 10000일, SHA-256 `50:F3:5D:DD:…:7B:AD:82`). 비밀번호는 무작위 생성해 같은 폴더의
+  `dailymosaic-upload-PASSWORD.txt`에 있다. **둘 다 저장소 밖이라 따로 백업해야 한다.** 2026-09-08 다른 PC
+  (`C:/Users/kts64/keystores/`)에서 만든 키는 이 PC에 없고, 소유자 말로는 Play에 올린 적이 없다 —
+  첫 업로드에 쓴 키가 Play의 업로드 키가 된다. 만약 그 키로 이미 올린 적이 있으면 이 AAB는 거절된다.
+- `export_presets.cfg` — `[preset.1]` "Android AAB" 추가(`export_format=1`, `dailymosaic.aab`, 나머지는 APK와 동일).
+  APK 프리셋은 기기 직접 설치용으로 그대로 둔다. **다시 올릴 땐 두 프리셋의 `version/code`를 같이 올릴 것**(지금 1).
+- `tools/export-aab.sh` — 신규. 임시 복사본에서 서명 AAB를 내보내 루트 `dailymosaic.aab`(.gitignore 대상)로 복사한다.
+  키는 환경 변수 또는 위 비밀번호 파일에서 읽는다(프리셋에 비밀번호를 넣지 않는다). Gradle 데몬을 끄고 출력을
+  파일로 받는다 — 첫 빌드에서 데몬이 남아, AAB는 나왔는데 Godot이 15분 넘게 끝나지 않았다.
+- 이 PC의 Godot 에디터 설정(저장소 밖) `android_sdk_path`가 빈 폴더 `F:/Program Files/Android/SDK`를 가리키고
+  있어서 실제 SDK `F:/ProgramData/Android/SDK`로 고쳤다.
+- 결과: `dailymosaic.aab` 74MB(arm64-v8a, targetSdk 36). 서명 인증서가 업로드 키와 일치하는 것과 라이선스 고지
+  파일(`assets/legal`)이 들어간 것을 확인했다. **Play Console에 올려 보지는 않았다.**
 
 **2026-10-05 · 앱 아이콘 교체**
 
