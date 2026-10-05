@@ -230,8 +230,8 @@ npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
 { "token": "eyJ1aWQiOi..." }
 ```
 
-`difficulty`는 SettingsManager.Difficulty의 EASY(0)/NORMAL(1)/HARD(2)만 허용
-(CUSTOM은 사람마다 난이도가 달라 보상 대상 아님).
+`difficulty`는 SettingsManager.Difficulty 값. `daily_challenge`는 0~2, `normal_mode`는
+CUSTOM(3)까지 0~3(난이도 무관 보상이라 2026-10-05부터 CUSTOM도 받는다).
 
 ### `POST /claim-reward`
 
@@ -240,14 +240,14 @@ npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
 ```
 
 - `daily_challenge`: 하루 1회, 10픽. 두 번째부터는 `already_claimed: true`, `pix_granted: 0`.
-- `normal_mode`: 하루 그날 깬 **최고 난이도** 기준(쉬움=2, 보통=5, 어려움=10,
-  전부 누적값). 이미 쉬움으로 받은 뒤 어려움도 깨면 차액(8픽)만 추가 지급 —
-  같거나 낮은 난이도로 다시 청구하면 `already_claimed: true`.
+- `normal_mode`: 하루 1회, **난이도 무관 10픽**(CUSTOM=3 포함, 2026-10-05). 두 번째부터는
+  `already_claimed: true`. (예전엔 그날 깬 최고 난이도 기준 2/5/10 + 차액 지급이었다.)
+  `difficulty`는 `normal_mode`만 0~3, `daily_challenge`는 0~2.
 - 응답: `{ ok: true, pix_granted, balance }`. 토큰이 안 맞으면
   `401 invalid_or_missing_token`.
 - `daily_challenge`를 새로 받으면 **월간 출석 보너스**도 같이 판정한다(2026-10-05): 그 달
   (`date`의 `YYYYMM`) `daily_challenge` 행이 7/14/21/28개 이상인데 아직 안 받은 기준마다
-  `MONTHLY_MILESTONE_PIX`(30/50/70/100픽)를 준다. `monthly_milestones`의 PK가 중복 지급을 막는다.
+  `MONTHLY_MILESTONE_PIX`(50/50/100/200픽, 월 최대 400)를 준다. `monthly_milestones`의 PK가 중복 지급을 막는다.
   응답에 `milestone_bonus`(이번에 준 보너스 합, 대개 0)와 `month_count`가 더 붙는다.
   `pix_granted`에는 보너스가 **안 들어 있다.** 금액은 앱 `scripts/ui/daily.gd`에도 표시용
   사본이 있다 — `tools/backend-check.sh`가 양쪽 일치를 검사한다.
@@ -255,7 +255,7 @@ npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
 ### `GET /daily-progress?uid=&month=YYYYMM`
 
 ```json
-{ "month": "202610", "days": ["20261001", "20261003"], "count": 2, "claimed": [], "milestones": {"7": 30, "14": 50, "21": 70, "28": 100}, "streak": 1 }
+{ "month": "202610", "days": ["20261001", "20261003"], "count": 2, "claimed": [], "milestones": {"7": 50, "14": 50, "21": 100, "28": 200}, "streak": 1 }
 ```
 
 - 앱의 데일리 탭(달력·연속 기록·보너스 진행). `days`는 그 달 `daily_challenge`를 받은 날

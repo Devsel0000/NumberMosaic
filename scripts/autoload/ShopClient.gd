@@ -289,10 +289,10 @@ func fetch_entitlements(uid: String, force: bool = false) -> void:
 			request_failed.emit()
 	)
 
-# reward_type: "daily_challenge" | "normal_mode". CUSTOM 난이도는 사람마다
-# 조건이 달라 보상 대상이 아니라서(백엔드도 0~2만 허용) 조용히 무시한다.
+# reward_type: "daily_challenge" | "normal_mode". 일반 모드 보상은 난이도 무관(CUSTOM 포함,
+# 2026-10-05). 예전엔 CUSTOM을 조용히 건너뛰어서 완료 화면 보상 줄이 "확인 중…"에 멈춰 있었다.
 func request_reward_token(reward_type: String, difficulty: SettingsManager.Difficulty) -> void:
-	if not is_configured() or difficulty == SettingsManager.Difficulty.CUSTOM:
+	if not is_configured():
 		return
 	var date_str := _today_string()
 	var url := "/reward-token?uid=%s&date=%s&reward_type=%s&difficulty=%d" % [
@@ -307,7 +307,7 @@ func request_reward_token(reward_type: String, difficulty: SettingsManager.Diffi
 	)
 
 func claim_reward(reward_type: String, difficulty: SettingsManager.Difficulty) -> void:
-	if not is_configured() or difficulty == SettingsManager.Difficulty.CUSTOM:
+	if not is_configured():
 		return
 	var date_str := _today_string()
 	var token: String = _reward_tokens.get("%s:%s:%d" % [reward_type, date_str, difficulty], "")

@@ -86,7 +86,7 @@ git은 `master`보다 `ui-redesign-and-customization`이 앞서 있다(PR로 합
       환경 변수). 키스토어 파일은 **다른 곳에 백업**해 둘 것 — 잃어버리면 같은 앱으로
       업데이트를 못 올린다(Play 앱 서명을 쓰면 업로드 키 재설정은 가능).
 - [ ] 🔴 **shop 서버 재배포** — 데일리 탭(달력·월간 보너스, 2026-10-05)용 새 표·경로.
-      `cd backend/shop && npm run db:init && npm run deploy`. 보너스 금액(30/50/70/100)도 확정할 것.
+      `cd backend/shop && npm run db:init && npm run deploy`. (일반 모드 10픽 통일·보너스 50/50/100/200도 이때 반영.)
 - [ ] **스토어 등록 자산** — `icon.svg`는 128×128 임시 도형이다. 512×512 아이콘,
       피처 그래픽, 스크린샷, 스토어 설명이 전부 없다.
 - [ ] **AdMob UMP 동의 화면(GDPR)** — EEA 사용자에게 필요. 코드 작업이지만 AdMob
@@ -236,6 +236,20 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 ---
 
 ## 미출시 (작업 중)
+
+**2026-10-05 · 일반 모드 보상 난이도 무관 10픽 + 월간 보너스 50/50/100/200 (소유자 결정)**
+
+- `backend/shop/src/index.js` — `NORMAL_MODE_PIX`를 난이도별 2/5/10(pricing.xlsx) → **하루 한 번 10픽**으로.
+  "더 어려운 난이도를 깨면 차액 지급" 분기는 필요 없어져 지웠다. CUSTOM(3)도 `normal_mode`에 한해
+  받는다(`daily_challenge`는 여전히 0~2). `MONTHLY_MILESTONE_PIX` 30/50/70/100 → **50/50/100/200**
+  (월 최대 400). 위 항목의 "임시 금액"은 이걸로 확정.
+- `scripts/autoload/ShopClient.gd` — CUSTOM 난이도도 일반 모드 보상을 청구한다. **버그였던 것:** 예전엔
+  CUSTOM이면 조용히 요청을 건너뛰었는데 완료 화면(`puzzle_complete.gd`)은 일반 모드면 보상 줄을
+  그려서, 커스텀 판을 깨면 "확인 중…"이 영영 안 바뀌었다.
+- `scripts/ui/daily.gd` — 표시 금액 갱신(서버와 일치 검사 통과).
+- `tools/backend_check/cron_test.mjs`, `README.md`, `backend/shop/README.md` — 금액 갱신.
+- ⚠️ `docs/pricing.xlsx`의 일반 모드 2/5/10은 이제 코드와 다르다(코드가 최신 — CLAUDE.md의 광고 제거
+  가격과 같은 경우). 서버 재배포 전엔 배포된 서버가 여전히 2/5/10을 주고 CUSTOM 청구는 400으로 거절한다.
 
 **2026-10-05 · 데일리 탭(달력·연속 기록·월간 출석 보너스) + 리더보드를 홈 상단으로**
 

@@ -19,10 +19,10 @@ const SETTINGS_SCENE := "res://scenes/Settings.tscn"
 # 표시용 사본. 실제 지급액은 backend/shop/src/index.js의 MONTHLY_MILESTONE_PIX가 정한다 —
 # 양쪽을 같이 고칠 것(tools/backend_check/price_parity_test.mjs가 검사한다).
 const MONTHLY_MILESTONE_PIX := {
-	7: 30,
+	7: 50,
 	14: 50,
-	21: 70,
-	28: 100,
+	21: 100,
+	28: 200,
 }
 const WEEKDAY_LABELS := ["일", "월", "화", "수", "목", "금", "토"]
 

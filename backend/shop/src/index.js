@@ -82,9 +82,9 @@ const HINT_PRICES = {
 	hint_add_clue: 40, // 단서 추가 — 선택한 칸의 숨겨진 단서 숫자를 보여줌
 };
 
-// SettingsManager.Difficulty EASY/NORMAL/HARD 누적값 (pricing.xlsx 기준).
-// CUSTOM(3)은 난이도가 사람마다 달라 보상 대상이 아니다.
-const NORMAL_MODE_PIX = { 0: 2, 1: 5, 2: 10 };
+// 일반 모드 완료 보상: 하루 한 번, 난이도 무관(CUSTOM 포함) 10픽(2026-10-05 소유자 결정).
+// 예전엔 그날 깬 최고 난이도 기준 2/5/10(pricing.xlsx)이었고 CUSTOM은 제외였다.
+const NORMAL_MODE_PIX = 10;
 const DAILY_CHALLENGE_PIX = 10;
 const AD_REWARD_PIX = 50;
 const AD_REWARD_DAILY_CAP = 2;
@@ -92,10 +92,10 @@ const AD_REWARD_DAILY_CAP = 2;
 // 클라이언트 표시용 사본은 scripts/ui/daily.gd의 MONTHLY_MILESTONE_PIX — 양쪽을 같이 고칠 것
 // (tools/backend_check/price_parity_test.mjs가 검사한다).
 const MONTHLY_MILESTONE_PIX = {
-	7: 30,
+	7: 50,
 	14: 50,
-	21: 70,
-	28: 100,
+	21: 100,
+	28: 200,
 };
 
 const MAX_UID_LEN = 64;
@@ -679,7 +679,7 @@ async function handleRewardToken(request, env) {
 	if (rewardType !== "daily_challenge" && rewardType !== "normal_mode") {
 		return json({ error: "invalid_reward_type" }, 400);
 	}
-	if (!Number.isInteger(difficulty) || difficulty < 0 || difficulty > 2) {
+	if (!Number.isInteger(difficulty) || difficulty < 0 || difficulty > (rewardType === "normal_mode" ? 3 : 2)) {
 		return json({ error: "invalid_difficulty" }, 400);
 	}
 
@@ -707,7 +707,7 @@ async function handleClaimReward(request, env) {
 	if (rewardType !== "daily_challenge" && rewardType !== "normal_mode") {
 		return json({ error: "invalid_reward_type" }, 400);
 	}
-	if (!Number.isInteger(difficulty) || difficulty < 0 || difficulty > 2) {
+	if (!Number.isInteger(difficulty) || difficulty < 0 || difficulty > (rewardType === "normal_mode" ? 3 : 2)) {
 		return json({ error: "invalid_difficulty" }, 400);
 	}
 
@@ -768,53 +768,29 @@ async function handleClaimReward(request, env) {
 		});
 	}
 
-	// normal_mode: 그날 깬 최고 난이도 기준. 이미 그날 더 쉬운 난이도로 받았으면
-	// 차액만, 이미 같거나 더 어려운 난이도로 받았으면 추가 지급 없음.
-	const targetPix = NORMAL_MODE_PIX[difficulty];
+	// normal_mode: 난이도 무관 하루 한 번. tier에는 기록용으로 깬 난이도만 남긴다.
 	const existing = await db
-		.prepare("SELECT tier, pix_granted FROM daily_rewards WHERE uid = ?1 AND reward_date = ?2 AND reward_type = 'normal_mode'")
+		.prepare("SELECT 1 FROM daily_rewards WHERE uid = ?1 AND reward_date = ?2 AND reward_type = 'normal_mode'")
 		.bind(uid, date)
 		.first();
-
-	if (!existing) {
-		try {
-			await db.batch([
-				consumeNonce,
-				db
-					.prepare(
-						`INSERT INTO daily_rewards (uid, reward_date, reward_type, tier, pix_granted, claimed_at)
-						 VALUES (?1, ?2, 'normal_mode', ?3, ?4, ?5)`
-					)
-					.bind(uid, date, difficulty, targetPix, now),
-				creditStatement(targetPix),
-			]);
-		} catch (_e) {
-			return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
-		}
-		return json({ ok: true, pix_granted: targetPix, balance: await getBalance(env, uid) });
+	if (existing) {
+		return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
 	}
-
-	if (difficulty > existing.tier) {
-		const delta = Math.max(targetPix - existing.pix_granted, 0);
-		const statements = [
+	try {
+		await db.batch([
 			consumeNonce,
 			db
 				.prepare(
-					`UPDATE daily_rewards SET tier = ?3, pix_granted = ?4, claimed_at = ?5
-					 WHERE uid = ?1 AND reward_date = ?2 AND reward_type = 'normal_mode'`
+					`INSERT INTO daily_rewards (uid, reward_date, reward_type, tier, pix_granted, claimed_at)
+					 VALUES (?1, ?2, 'normal_mode', ?3, ?4, ?5)`
 				)
-				.bind(uid, date, difficulty, targetPix, now),
-		];
-		if (delta > 0) statements.push(creditStatement(delta));
-		try {
-			await db.batch(statements);
-		} catch (_e) {
-			return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
-		}
-		return json({ ok: true, pix_granted: delta, balance: await getBalance(env, uid) });
+				.bind(uid, date, difficulty, NORMAL_MODE_PIX, now),
+			creditStatement(NORMAL_MODE_PIX),
+		]);
+	} catch (_e) {
+		return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
 	}
-
-	return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
+	return json({ ok: true, pix_granted: NORMAL_MODE_PIX, balance: await getBalance(env, uid) });
 }
 
 // ---------- 월간 데일리 출석 보너스 ----------

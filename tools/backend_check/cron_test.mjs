@@ -78,11 +78,11 @@ ok(countStreak(new Set([day(2)]), Date.now()) === 0, "streak broken after a miss
 	monthCount = 6;
 	ok((await grantMonthlyMilestones(env, "u", "20261006")).bonus === 0, "milestone: 6 plays -> no bonus");
 	monthCount = 8; // 두 날짜가 동시에 들어와 7을 건너뛰어도
-	ok((await grantMonthlyMilestones(env, "u", "20261008")).bonus === 30, "milestone: 8 plays -> 7-play bonus still paid");
+	ok((await grantMonthlyMilestones(env, "u", "20261008")).bonus === 50, "milestone: 8 plays -> 7-play bonus still paid");
 	ok((await grantMonthlyMilestones(env, "u", "20261009")).bonus === 0, "milestone: no double grant");
 	monthCount = 28;
-	ok((await grantMonthlyMilestones(env, "u", "20261028")).bonus === 50 + 70 + 100, "milestone: 28 plays -> remaining three");
-	ok(credited === 250 && granted.has("u:202610:7"), "milestone: month key is YYYYMM, total 250");
+	ok((await grantMonthlyMilestones(env, "u", "20261028")).bonus === 50 + 100 + 200, "milestone: 28 plays -> remaining three");
+	ok(credited === 400 && granted.has("u:202610:7"), "milestone: month key is YYYYMM, total 400");
 }
 console.log(`CRON TESTS — failures: ${fail}`);
 process.exit(fail ? 1 : 0);
