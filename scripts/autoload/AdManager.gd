@@ -34,7 +34,11 @@ const INTERSTITIAL_AD_UNIT_ID := "ca-app-pub-1484344204408921/4809913431"
 #
 # 기기 ID는 앱을 한 번 실행하면 logcat에 찍힌다:
 #   "Use RequestConfiguration.Builder().setTestDeviceIds(Arrays.asList("ABC..."))"
-const TEST_DEVICE_IDS: Array[String] = []
+# 이 목록이 들어간 빌드를 그대로 출시해도 된다 — 등록된 기기에서만 테스트 광고가 나가고, 다른 사용자에겐
+# 아무 영향이 없다. 개발 기기를 바꾸면 여기에 추가할 것.
+const TEST_DEVICE_IDS: Array[String] = [
+	"7654190DE23556E76AE141E19BC2BBCA",  # 소유자 Galaxy S25+ (SM-S936N), 2026-10-06 logcat에서
+]
 
 var _initialized: bool = false
 var _rewarded_ad: RewardedAd = null

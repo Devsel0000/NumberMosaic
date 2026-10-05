@@ -161,7 +161,7 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
       결제창은 트랙에 올린 빌드에서만 뜬다(로컬 디버그 APK로는 안 뜬다).
 - [x] ~~Play Billing 플러그인 설치 + `IAPManager.gd` 스텁 교체~~ → 2026-09-08
 - [x] ~~AdMob 플러그인 설치 + 광고 단위 생성~~ → 2026-09-08
-- [ ] ⚠️ **`AdManager.TEST_DEVICE_IDS`에 개발 기기 등록** — 비어 있다. 이대로 자기 광고를
+- [x] ~~⚠️ **`AdManager.TEST_DEVICE_IDS`에 개발 기기 등록**~~ → 2026-10-06 소유자 폰 등록(버전 2). — 비어 있다. 이대로 자기 광고를
       보거나 누르면 무효 트래픽으로 AdMob 계정이 정지될 수 있다. 앱을 한 번 실행하면
       logcat에 기기 ID가 찍힌다.
 - [ ] `handleAdmobSsv`의 서명 검증은 **실제 광고에서 온 콜백으로는 아직 안 봤다**(콘솔의
@@ -243,6 +243,15 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 ---
 
 ## 미출시 (작업 중)
+
+**2026-10-06 · 첫 실기 실행 + 광고 테스트 기기 등록 → 버전 2**
+
+- 내부 테스트로 Play에서 설치(Galaxy S25+, SM-S936N)해 처음 실행했다. logcat에서 플러그인 전부(결제·AdMob·PGS·알림)
+  초기화 성공, Godot 오류 없음. 화면·결제·광고는 아직 안 눌러봤다.
+- `scripts/autoload/AdManager.gd` — `TEST_DEVICE_IDS`에 그 기기 ID 등록(logcat의 `setTestDeviceIds` 줄). **이게 들어간
+  빌드가 깔리기 전엔 그 폰에서 광고를 보거나 누르지 말 것**(무효 트래픽 → 계정 정지). 출시 빌드에 남아 있어도 된다 —
+  등록된 기기에서만 테스트 광고가 나간다.
+- `export_presets.cfg` — `version/code` 1 → 2(두 프리셋). AAB 다시 만듦.
 
 **2026-10-06 · 픽 가격 1,000/3,000/5,000/10,000원, 광고 제거 90일 (소유자가 Play Console에 등록한 값)**
 
