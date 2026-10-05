@@ -45,6 +45,20 @@ const BACKGROUNDS := [
 		"texture": "res://assets/themes/water.jpg", "thumb": "res://assets/themes/thumb/water.jpg"},
 	{"id": "bg_metal", "name": "건메탈", "color": "#3E3E3E", "text_primary": "#EDEFF1", "text_secondary": "#4A5158", "clue_fully_used": "#7E9AA6", "cell_default": "#5A6068", "unlocked_by": "theme_metal",
 		"texture": "res://assets/themes/metal.jpg", "thumb": "res://assets/themes/thumb/metal.jpg"},
+	{"id": "bg_marble", "name": "카라라", "color": "#ECEDEA", "text_primary": "#1F2A2A", "text_secondary": "#4E5A58", "clue_fully_used": "#9AAAA6", "cell_default": "#E6E6E2", "unlocked_by": "theme_marble",
+		"texture": "res://assets/themes/marble.jpg", "thumb": "res://assets/themes/thumb/marble.jpg"},
+	{"id": "bg_cherry", "name": "사쿠라", "color": "#F6E3EA", "text_primary": "#3A1F2B", "text_secondary": "#6B4A57", "clue_fully_used": "#B08A99", "cell_default": "#F1E4E8", "unlocked_by": "theme_cherry",
+		"texture": "res://assets/themes/cherry.jpg", "thumb": "res://assets/themes/thumb/cherry.jpg"},
+	{"id": "bg_sky", "name": "뭉게구름", "color": "#CFE3F3", "text_primary": "#10273D", "text_secondary": "#3F5A73", "clue_fully_used": "#7E9DB8", "cell_default": "#E3EDF5", "unlocked_by": "theme_sky",
+		"texture": "res://assets/themes/sky.jpg", "thumb": "res://assets/themes/thumb/sky.jpg"},
+	{"id": "bg_sand", "name": "듄", "color": "#EADFCB", "text_primary": "#3A2E1C", "text_secondary": "#6A5A40", "clue_fully_used": "#B3A07C", "cell_default": "#EFE6D6", "unlocked_by": "theme_sand",
+		"texture": "res://assets/themes/sand.jpg", "thumb": "res://assets/themes/thumb/sand.jpg"},
+	{"id": "bg_snow", "name": "첫눈", "color": "#E6EEF3", "text_primary": "#1B2B38", "text_secondary": "#4A5D6C", "clue_fully_used": "#93A8B8", "cell_default": "#E9EFF3", "unlocked_by": "theme_snow",
+		"texture": "res://assets/themes/snow.jpg", "thumb": "res://assets/themes/thumb/snow.jpg"},
+	{"id": "bg_night", "name": "은하수", "color": "#141A2E", "text_primary": "#EEF0FA", "text_secondary": "#5C6488", "clue_fully_used": "#7F8BC0", "cell_default": "#2A3150", "unlocked_by": "theme_night",
+		"texture": "res://assets/themes/night.jpg", "thumb": "res://assets/themes/thumb/night.jpg"},
+	{"id": "bg_slate", "name": "블랙 슬레이트", "color": "#2A2C2E", "text_primary": "#ECEDEE", "text_secondary": "#5A5E62", "clue_fully_used": "#8A9AA0", "cell_default": "#45494D", "unlocked_by": "theme_slate",
+		"texture": "res://assets/themes/slate.jpg", "thumb": "res://assets/themes/thumb/slate.jpg"},
 ]
 
 const FILL_COLORS := [
@@ -59,6 +73,13 @@ const FILL_COLORS := [
 	{"id": "fill_leaf", "name": "포레스트 리프", "color": "#3E6B3A", "unlocked_by": "theme_leaf"},
 	{"id": "fill_water", "name": "딥 워터", "color": "#23485F", "unlocked_by": "theme_water"},
 	{"id": "fill_metal", "name": "건메탈", "color": "#17191C", "unlocked_by": "theme_metal"},
+	{"id": "fill_marble", "name": "베르데 베인", "color": "#2F3E3C", "unlocked_by": "theme_marble"},
+	{"id": "fill_cherry", "name": "딥 로즈", "color": "#8C3B5A", "unlocked_by": "theme_cherry"},
+	{"id": "fill_sky", "name": "코발트", "color": "#1F4E79", "unlocked_by": "theme_sky"},
+	{"id": "fill_sand", "name": "오커", "color": "#7A5A2E", "unlocked_by": "theme_sand"},
+	{"id": "fill_snow", "name": "윈터 블루", "color": "#2E4A62", "unlocked_by": "theme_snow"},
+	{"id": "fill_night", "name": "미드나잇 블루", "color": "#0B0F1E", "unlocked_by": "theme_night"},
+	{"id": "fill_slate", "name": "흑요석", "color": "#121314", "unlocked_by": "theme_slate"},
 ]
 
 # 칸 위 클루 숫자 글자색(기본/미확정 칸에만 적용 — 채우기/비우기 칸은 항상
@@ -82,6 +103,13 @@ const FONT_COLORS := [
 	{"id": "font_leaf", "name": "포레스트 리프", "color": "#3E6B3A", "unlocked_by": "theme_leaf"},
 	{"id": "font_water", "name": "딥 워터", "color": "#23485F", "unlocked_by": "theme_water"},
 	{"id": "font_metal", "name": "실버", "color": "#E8EBEE", "unlocked_by": "theme_metal"},
+	{"id": "font_marble", "name": "베르데", "color": "#2F4A47", "unlocked_by": "theme_marble"},
+	{"id": "font_cherry", "name": "딥 로즈", "color": "#8C3B5A", "unlocked_by": "theme_cherry"},
+	{"id": "font_sky", "name": "코발트", "color": "#1F4E79", "unlocked_by": "theme_sky"},
+	{"id": "font_sand", "name": "오커", "color": "#7A5A2E", "unlocked_by": "theme_sand"},
+	{"id": "font_snow", "name": "윈터 블루", "color": "#2E4A62", "unlocked_by": "theme_snow"},
+	{"id": "font_night", "name": "별빛", "color": "#E4E7F7", "unlocked_by": "theme_night"},
+	{"id": "font_slate", "name": "분필", "color": "#E3E5E7", "unlocked_by": "theme_slate"},
 ]
 
 const EMPTY_COLORS := [
@@ -96,13 +124,21 @@ const EMPTY_COLORS := [
 	{"id": "empty_leaf", "name": "라이트 리프", "color": "#F3F8EE", "unlocked_by": "theme_leaf"},
 	{"id": "empty_water", "name": "폼", "color": "#F2F8FB", "unlocked_by": "theme_water"},
 	{"id": "empty_metal", "name": "브러시드", "color": "#C7CDD4", "unlocked_by": "theme_metal"},
+	{"id": "empty_marble", "name": "카라라 화이트", "color": "#FAFAF8", "unlocked_by": "theme_marble"},
+	{"id": "empty_cherry", "name": "꽃잎", "color": "#FFF5F8", "unlocked_by": "theme_cherry"},
+	{"id": "empty_sky", "name": "구름", "color": "#F5FAFF", "unlocked_by": "theme_sky"},
+	{"id": "empty_sand", "name": "샌드 화이트", "color": "#FBF6EC", "unlocked_by": "theme_sand"},
+	{"id": "empty_snow", "name": "파우더", "color": "#F7FBFD", "unlocked_by": "theme_snow"},
+	{"id": "empty_night", "name": "문라이트", "color": "#C9CFE6", "unlocked_by": "theme_night"},
+	{"id": "empty_slate", "name": "애시", "color": "#D3D6D9", "unlocked_by": "theme_slate"},
 ]
 
 # 테마 = 배경/채우기색/비우기색/글자색 4개를 한 번에 세팅하는 묶음. 저장된
 # 스킨(SettingsManager.saved_skins)과 필드가 완전히 같아서, 꾸미기 화면의
 # "테마" 팝업에서 기본 제공 테마와 내 스킨을 한 목록으로 같이 보여준다.
 #
-# price가 있는 테마는 docs/pricing.xlsx의 "특수 텍스쳐" 등급(800픽)이다. 사면
+# price가 있는 테마는 docs/pricing.xlsx의 "특수 텍스쳐" 등급이다 — 시트는 800픽이지만
+# 2026-10-05 소유자 결정으로 사진 테마 11종 전부 1000픽. 사면
 # 서버 owned_items에 테마 id가 기록되고, 그 테마가 unlocked_by로 잠가둔 색
 # 4개가 개별 색 목록에서도 같이 열린다(낱개 60~80픽 × 4 = 240~320픽이지만,
 # 이 색들은 낱개로는 아예 안 파는 전용색이다).
@@ -125,14 +161,28 @@ const THEMES := [
 	 "board_background_id": "mint_mist", "fill_color_id": "deep_teal", "empty_color_id": "sky_mist", "font_color_id": "auto"},
 	{"id": "theme_midnight", "name": "미드나잇", "icon": "◆",
 	 "board_background_id": "midnight", "fill_color_id": "basic_black", "empty_color_id": "basic_white", "font_color_id": "auto"},
-	{"id": "theme_wood", "name": "나무", "icon": "🪵", "price": 800,
+	{"id": "theme_wood", "name": "나무", "icon": "🪵", "price": 1000,
 	 "board_background_id": "bg_wood", "fill_color_id": "fill_wood", "empty_color_id": "empty_wood", "font_color_id": "auto"},
-	{"id": "theme_leaf", "name": "나뭇잎", "icon": "🍃", "price": 800,
+	{"id": "theme_leaf", "name": "나뭇잎", "icon": "🍃", "price": 1000,
 	 "board_background_id": "bg_leaf", "fill_color_id": "fill_leaf", "empty_color_id": "empty_leaf", "font_color_id": "auto"},
-	{"id": "theme_water", "name": "물", "icon": "💧", "price": 800,
+	{"id": "theme_water", "name": "물", "icon": "💧", "price": 1000,
 	 "board_background_id": "bg_water", "fill_color_id": "fill_water", "empty_color_id": "empty_water", "font_color_id": "auto"},
-	{"id": "theme_metal", "name": "메탈", "icon": "⚙", "price": 800,
+	{"id": "theme_metal", "name": "메탈", "icon": "⚙", "price": 1000,
 	 "board_background_id": "bg_metal", "fill_color_id": "fill_metal", "empty_color_id": "empty_metal", "font_color_id": "auto"},
+	{"id": "theme_marble", "name": "대리석", "icon": "🏛", "price": 1000,
+	 "board_background_id": "bg_marble", "fill_color_id": "fill_marble", "empty_color_id": "empty_marble", "font_color_id": "auto"},
+	{"id": "theme_cherry", "name": "벚꽃", "icon": "🌸", "price": 1000,
+	 "board_background_id": "bg_cherry", "fill_color_id": "fill_cherry", "empty_color_id": "empty_cherry", "font_color_id": "auto"},
+	{"id": "theme_sky", "name": "하늘", "icon": "☁", "price": 1000,
+	 "board_background_id": "bg_sky", "fill_color_id": "fill_sky", "empty_color_id": "empty_sky", "font_color_id": "auto"},
+	{"id": "theme_sand", "name": "모래", "icon": "🏜", "price": 1000,
+	 "board_background_id": "bg_sand", "fill_color_id": "fill_sand", "empty_color_id": "empty_sand", "font_color_id": "auto"},
+	{"id": "theme_snow", "name": "설원", "icon": "❄", "price": 1000,
+	 "board_background_id": "bg_snow", "fill_color_id": "fill_snow", "empty_color_id": "empty_snow", "font_color_id": "auto"},
+	{"id": "theme_night", "name": "밤하늘", "icon": "🌙", "price": 1000,
+	 "board_background_id": "bg_night", "fill_color_id": "fill_night", "empty_color_id": "empty_night", "font_color_id": "auto"},
+	{"id": "theme_slate", "name": "슬레이트", "icon": "🪨", "price": 1000,
+	 "board_background_id": "bg_slate", "fill_color_id": "fill_slate", "empty_color_id": "empty_slate", "font_color_id": "auto"},
 ]
 
 # 프로필 아바타 원 배경색. 이미지 업로드 대신 프리셋 색상만 고르게 해서 서버에

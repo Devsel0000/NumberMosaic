@@ -142,13 +142,13 @@ npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
 | 표 | 지우는 기준 | 근거 |
 |---|---|---|
 | `used_reward_tokens` | **48시간** 지난 nonce | 보상 토큰 유효기간 24시간 |
-| `daily_rewards` | `normal_mode` 행 중 보상 날짜가 **3일** 지난 행 | 보상 날짜는 오늘 ±1일만 받는다(`withinDateSlop`) |
+| `daily_rewards` | `normal_mode` 행: 보상 날짜가 **3일** 지난 행. `daily_challenge` 행: **지난달 1일 이전**(달력 기록, 2026-10-05) | 보상 날짜는 오늘 ±1일만 받는다(`withinDateSlop`) |
 | `ad_rewards` | 보상 날짜가 **3일** 지난 행 | 광고 보상은 서버의 오늘(UTC) 날짜로만 센다 |
 
 ⚠️ **돈이 걸린 기록은 지우지 않는다** — `purchases`(지우면 옛 영수증으로 픽을 다시 받을
 수 있다), `pix_spends`(환불 분쟁 근거), `pix_balances`·`owned_items`·`ad_removal`(현재 상태),
-`linked_devices`, `monthly_milestones`. `daily_rewards`의 **`daily_challenge` 행도 지우지 않는다** —
-데일리 달력·연속 기록·월간 보너스가 이 행을 센다(2026-10-05). `tools/backend-check.sh`가 이 표들을 건드리면 실패하도록 막고 있다.
+`linked_devices`, `monthly_milestones`, `daily_streaks`. `daily_challenge` 행을 **이번 달만 남기도록
+좁히지 말 것** — 월초에 지난달 말일 판이 청구되면 지난달 월간 보너스 판정이 틀어진다. `tools/backend-check.sh`가 이 표들을 건드리면 실패하도록 막고 있다.
 
 - cron은 **배포해야** 등록된다(`npm run deploy`). 로그는 `npx wrangler tail`.
 
@@ -259,9 +259,12 @@ CUSTOM(3)까지 0~3(난이도 무관 보상이라 2026-10-05부터 CUSTOM도 받
 ```
 
 - 앱의 데일리 탭(달력·연속 기록·보너스 진행). `days`는 그 달 `daily_challenge`를 받은 날
-  (= 데일리를 깬 날, UTC 날짜). `streak`은 오늘(오늘 아직이면 어제)부터 끊김 없이 깬 날 수 —
-  최근 400일까지만 센다. `month`를 빼면 이번 달(UTC). 한도 LENIENT.
-- ⚠️ 서버에 기록이 남는 건 **보상을 청구한 판뿐**이다. 오프라인에서 깬 데일리는 안 남는다.
+  (= 데일리를 깬 날, UTC 날짜) — **지난달·이번 달만 남아 있다.** `streak`은 `daily_streaks` 표의
+  연속 일수(마지막으로 깬 날이 오늘·어제가 아니면 0). 행을 지워도 연속 기록은 끊기지 않는다.
+  순서가 뒤바뀐 청구(앱이 재시도로 어제 것을 늦게 보냄)는 남은 행으로 다시 센다.
+  `month`를 빼면 이번 달(UTC). 한도 LENIENT.
+- 서버에 기록이 남는 건 **보상을 청구한 판뿐**이다. 앱은 실패한 청구를 기기에 적어뒀다가 다음
+  실행 때 다시 보낸다(`ShopClient.retry_pending_claims`) — 날짜가 ±1일 밖으로 지나면 400이라 버린다.
 
 ### `GET /admob-ssv`
 

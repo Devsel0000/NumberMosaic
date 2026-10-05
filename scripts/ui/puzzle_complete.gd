@@ -179,7 +179,7 @@ func _build_board_page() -> Control:
 	if best >= 0.0:
 		chips.add_child(_chip("최고 %s" % UIKit.format_seconds(best), false))
 	if StatsManager.current_streak > 0:
-		chips.add_child(_chip("연속 %d일" % StatsManager.current_streak, false))
+		chips.add_child(_chip("연속 클리어 %d일" % StatsManager.current_streak, false))
 	# 보상은 응답이 오면 채운다. 보상 청구를 안 보낸 판(일반 도전 모드)은 아예 없다.
 	if _reward_requested():
 		_reward_pending = true
@@ -397,7 +397,8 @@ func _on_reward_request_failed() -> void:
 		return
 	_reward_pending = false
 	if _reward_value_label != null:
-		_reward_value_label.text = "받지 못했어요"
+		# 네트워크 문제면 ShopClient가 적어뒀다가 다음 실행 때 다시 청구한다.
+		_reward_value_label.text = "연결되면 다시 받아요" if ShopClient.last_claim_queued else "받지 못했어요"
 
 # 데일리 순위 제출 결과. 세 경우를 모두 적는다 — 성공만 말하면 침묵이 "실패"와 "아직 응답
 # 안 옴"을 둘 다 뜻하게 되어 헷갈린다. already_submitted는 오늘 이 데일리 점수가 이미 다른

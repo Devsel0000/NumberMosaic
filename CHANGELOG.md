@@ -86,7 +86,7 @@ git은 `master`보다 `ui-redesign-and-customization`이 앞서 있다(PR로 합
       환경 변수). 키스토어 파일은 **다른 곳에 백업**해 둘 것 — 잃어버리면 같은 앱으로
       업데이트를 못 올린다(Play 앱 서명을 쓰면 업로드 키 재설정은 가능).
 - [ ] 🔴 **shop 서버 재배포** — 데일리 탭(달력·월간 보너스, 2026-10-05)용 새 표·경로.
-      `cd backend/shop && npm run db:init && npm run deploy`. (일반 모드 10픽 통일·보너스 50/50/100/200도 이때 반영.)
+      `cd backend/shop && npm run db:init && npm run deploy`. (일반 모드 10픽 통일·보너스 50/50/100/200·테마 1000픽·`daily_streaks`도 이때 반영.)
 - [ ] **스토어 등록 자산** — `icon.svg`는 128×128 임시 도형이다. 512×512 아이콘,
       피처 그래픽, 스크린샷, 스토어 설명이 전부 없다.
 - [ ] **AdMob UMP 동의 화면(GDPR)** — EEA 사용자에게 필요. 코드 작업이지만 AdMob
@@ -237,6 +237,49 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 
 ## 미출시 (작업 중)
 
+**2026-10-05 · 데일리 보상 날짜·재시도 버그 수정, 기록은 지난달까지, 연속 표시 구분, 사진 테마 7종 추가**
+
+소유자 요청: 지난번 점검의 1~6번 전부 진행. 데일리 기록은 지난달까지만 저장, 새 테마 이름은 임의, 가격은 전부 1000.
+**게임 실행 없이 코드만**(헤드리스 검사만 돌렸다 — 화면은 이번에 렌더링해 보지 않았다).
+
+- **버그: 데일리 보상이 "지금" 날짜로 청구됐다** — `scripts/autoload/ShopClient.gd`, `scripts/ui/game.gd`.
+  순위 제출은 그 판의 데일리 날짜(`GameManager.daily_date`)를 쓰는데 보상은 `_today_string()`이었다.
+  ① 한국 오전 9시(UTC 자정)를 걸쳐 풀면 시작 때 받은 토큰과 날짜가 어긋나 10픽이 사라졌고 ② 어제 데일리를
+  이어서 오늘 깨면 오늘 데일리를 한 것으로 달력·연속·월간 횟수가 올랐다. 이제 `request_reward_token`/
+  `claim_reward`가 날짜 인자를 받고 데일리는 `daily_date`를 넘긴다. 토큰이 캐시에 없으면 청구 직전에 받는다.
+- **버그: 보상 청구 실패 시 재시도가 없었다** — `ShopClient.gd`. 실패한 청구를 `user://pending_reward_claims.json`에
+  적고 앱 시작 때 `retry_pending_claims()`로 다시 보낸다(서버가 같은 날 중복 지급을 막아 안전). 400이 오면
+  (날짜가 ±1일 밖) 버린다 — 무한히 쌓이지 않는다. 완료 화면은 이 경우 "연결되면 다시 받아요"
+  (`puzzle_complete.gd`, `last_claim_queued`).
+- **표시: "연속" 숫자 두 개 구분** — 프로필·완료 화면은 "연속 클리어"(아무 판, 기기 날짜, `StatsManager`),
+  데일리 탭은 "연속 데일리"(데일리만, UTC, 서버). 계산 기준이 달라 값이 다를 수 있는데 같은 이름이라
+  버그로 보였다. 합치지 않은 이유: 프로필 쪽은 오프라인에서도 동작해야 한다.
+- **데일리 기록은 지난달 1일부터만 남긴다** — `backend/shop/src/index.js` `runRetentionCleanup`. 바로 앞 항목의
+  "daily_challenge 행은 지우지 않는다"를 이걸로 바꿨다. 이번 달만 남기면 월초에 지난달 말일 판이 청구될 때
+  지난달 횟수가 줄어 보너스 판정이 틀어지므로 **지난달까지는 남길 것.**
+  행을 지우면 행을 세던 연속 일수가 두 달에서 잘리므로 **`daily_streaks` 표(신규, schema.sql)에 따로 저장**한다
+  (`nextStreak`/`updateDailyStreak`). 순서가 뒤바뀐 청구(재시도로 어제 것이 늦게 옴)는 남은 행으로 다시 센다.
+  `countStreak`(행을 세던 방식)는 지웠다. `daily_streaks`는 계정 입양 대상에 추가.
+- **데일리 탭 지난달 보기** — `scripts/ui/daily.gd`. 달력 제목 양옆 ◀ ▶(이번 달 ↔ 지난달만). 지난달이면
+  횟수·보너스 제목이 "지난달 …", 못 채운 단계는 "N회 부족". 늦게 온 다른 달 응답은 버린다.
+- **사진 테마 7종 추가 + 테마 가격 전부 1000** — `customize_presets.gd`(배경·채우기·글자·비우기 색 28개 + 테마 7개),
+  `backend/shop/src/index.js`(`PIX_ITEM_PRICES`), `assets/themes/{marble,cherry,sky,sand,snow,night,slate}.jpg`
+  + 썸네일 + `.import`(검사용 임시 복사본에서 Godot이 만든 것). id: `theme_marble` 대리석 / `theme_cherry` 벚꽃 /
+  `theme_sky` 하늘 / `theme_sand` 모래 / `theme_snow` 설원 / `theme_night` 밤하늘 / `theme_slate` 슬레이트.
+  **id는 이제 저장되는 값이라 바꾸지 말 것**(이름은 임의로 지었으니 바꿔도 된다). 기존 4종도 800 → 1000(시트는 800).
+  색 대비: 클루 글자/미확정 칸 7.7~12.8, 테마 글자색/칸 5.1~10.3, 채우기 칸 위 흰 글자 6.0~18.3, 비우기 칸 위
+  검은 글자 10.5~15.7(전부 4.5 이상). 사진 저장본 최저 대비 4.97~5.28(`docs/asset-specs.md` 표).
+- `tools/bake_theme.py` — JPEG을 4:4:4(크로마 서브샘플링 없음)로 저장. 대리석의 초록 결이 4:2:0에서 번져
+  대역 밖으로 새서 25번 좁혀도 4.29였다. 재시도 상한 10 → 25. 나뭇잎은 다시 굽지 않았다(4.78 그대로).
+- `tools/backend_check/cron_test.mjs` — 연속 일수 규칙(월 경계, 같은 날, 끊김, 순서 뒤바뀜), 지난달 1일 계산(연 경계),
+  daily_challenge 보존 기준, daily_streaks 보존 검사.
+- `THIRD_PARTY_NOTICES.md` + `assets/legal/open_source_licenses.txt` — 사진 7장 출처.
+- `README.md`, `backend/shop/README.md`, `docs/asset-specs.md` — 테마 11종·1000픽, 보관 기준, 재시도.
+- `scenes/Splash.tscn` — 에디터(4.7.2)가 다시 저장한 형식(uid, unique_id). 내용 변경 없음, 매번 다시 생겨서 커밋.
+- 검증: `godot-check.sh`(컴파일·퍼즐·스레드) 0 실패, `backend-check.sh`(문법·cron·가격 일치 — 테마 11종 1000 포함) 전부 통과.
+  **새 테마의 실제 화면과 데일리 탭 ◀ ▶는 실행해서 보지 않았다.**
+- 🔴 서버 반영 필요: 같은 `npm run db:init && npm run deploy` (새 표 `daily_streaks`).
+
 **2026-10-05 · 일반 모드 보상 난이도 무관 10픽 + 월간 보너스 50/50/100/200 (소유자 결정)**
 
 - `backend/shop/src/index.js` — `NORMAL_MODE_PIX`를 난이도별 2/5/10(pricing.xlsx) → **하루 한 번 10픽**으로.
@@ -296,7 +339,7 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 
 - `tools/bake_theme.py` — 신규. 9:16 중앙 크롭 → 1080×1920 → 휘도 대역 압축 → JPEG q82 저장 →
   **저장본을 다시 읽어** 글자색과의 최저 대비 측정(4.5 미만이면 실패, 4.9 못 넘으면 대역을 좁혀
-  최대 10번 다시 굽는다). 썸네일 160×160도 같이. 2026-09-06에 손으로 하던 절차를 나머지 7종에
+  최대 25번 다시 굽는다). 썸네일 160×160도 같이. 2026-09-06에 손으로 하던 절차를 나머지 7종에
   다시 쓰려고 스크립트로 남겼다. 밝힐 때 넘치는 채널은 흰색과 섞어 휘도를 맞춘다(채널 클립만
   하면 진한 초록 잎이 목표 휘도에 못 미친다).
 - `assets/themes/leaf.jpg`(208KB) + `thumb/leaf.jpg` + 두 `.import` — 신규. `.import`는 손으로

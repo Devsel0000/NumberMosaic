@@ -152,7 +152,7 @@ func _ready() -> void:
 	# 늦어지니 시작하자마자 캐시해둔다. 데일리 퍼즐 제출용 토큰은 이제 시드와
 	# 함께 GET /daily에서 같이 받아온다(LeaderboardClient.fetch_daily 참고).
 	if GameManager.is_daily_puzzle:
-		ShopClient.request_reward_token("daily_challenge", GameManager.current_difficulty)
+		ShopClient.request_reward_token("daily_challenge", GameManager.current_difficulty, GameManager.daily_date)
 	elif GameManager.current_mode == GameManager.GameMode.NORMAL:
 		ShopClient.request_reward_token("normal_mode", GameManager.current_difficulty)
 
@@ -1158,7 +1158,7 @@ func _on_puzzle_completed(_elapsed_seconds: float) -> void:
 		# "지금 날짜"가 아니라 이 판이 속한 데일리 날짜로 제출한다 — UTC 자정을
 		# 걸쳐서 푼 경우 지금 날짜는 이미 다음 날이라 토큰과 안 맞는다.
 		LeaderboardClient.submit_score(GameManager.daily_date, GameManager.elapsed_seconds, GameManager.total_mistakes)
-		ShopClient.claim_reward("daily_challenge", GameManager.current_difficulty)
+		ShopClient.claim_reward("daily_challenge", GameManager.current_difficulty, GameManager.daily_date)
 	elif GameManager.current_mode == GameManager.GameMode.NORMAL:
 		ShopClient.claim_reward("normal_mode", GameManager.current_difficulty)
 	SaveManager.clear_saved_game()

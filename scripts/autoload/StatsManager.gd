@@ -28,7 +28,8 @@ const REQUIRED_ENTRY_KEYS := ["completions", "best_seconds", "total_seconds"]
 
 # 난이도 x 모드 조합별로 별도 기록한다 (키: "<difficulty>_<mode>").
 var _stats: Dictionary = {}
-# 프로필 모달의 "연속 도전" 수치. 오늘 이미 깼으면 그대로, 어제까지 깨고 오늘
+# 프로필 모달·완료 화면의 "연속 클리어" 수치(아무 판이나, 기기 로컬 날짜).
+# 데일리 탭의 "연속 데일리"(데일리만, UTC, 서버 기준)와는 다른 값이다 — 이름으로 구분한다(2026-10-05). 오늘 이미 깼으면 그대로, 어제까지 깨고 오늘
 # 깼으면 +1, 하루라도 건너뛰면 1로 리셋.
 var current_streak: int = 0
 var _last_play_date: String = ""  # "YYYYMMDD", 기기 로컬 날짜 기준

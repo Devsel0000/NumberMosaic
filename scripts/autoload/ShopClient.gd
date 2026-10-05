@@ -61,6 +61,10 @@ func invalidate_identity_caches() -> void:
 	_entitlements_known = false
 	_reward_tokens = {}
 
+func _ready() -> void:
+	# 다른 오토로드(SettingsManager의 uid·키)가 다 올라온 뒤에.
+	retry_pending_claims.call_deferred()
+
 func is_configured() -> bool:
 	return BASE_URL != ""
 
@@ -291,46 +295,121 @@ func fetch_entitlements(uid: String, force: bool = false) -> void:
 
 # reward_type: "daily_challenge" | "normal_mode". 일반 모드 보상은 난이도 무관(CUSTOM 포함,
 # 2026-10-05). 예전엔 CUSTOM을 조용히 건너뛰어서 완료 화면 보상 줄이 "확인 중…"에 멈춰 있었다.
-func request_reward_token(reward_type: String, difficulty: SettingsManager.Difficulty) -> void:
+#
+# date_str: 데일리는 **그 판의 데일리 날짜**(GameManager.daily_date)를 넘긴다. 예전엔 항상 "지금"
+# 날짜를 써서 ① 한국 오전 9시(UTC 자정)를 걸쳐 풀면 시작 때 받은 토큰과 날짜가 어긋나 보상이
+# 사라졌고 ② 어제 데일리를 이어서 오늘 깨면 오늘 데일리를 한 것으로 달력에 찍혔다.
+# 비우면 오늘(UTC) — 일반 모드.
+func request_reward_token(reward_type: String, difficulty: SettingsManager.Difficulty, date_str: String = "") -> void:
 	if not is_configured():
 		return
-	var date_str := _today_string()
+	if date_str == "":
+		date_str = _today_string()
+	_fetch_reward_token(reward_type, difficulty, date_str, func(_token: String) -> void: pass)
+
+func _fetch_reward_token(reward_type: String, difficulty: int, date_str: String, done: Callable) -> void:
 	var url := "/reward-token?uid=%s&date=%s&reward_type=%s&difficulty=%d" % [
 		SettingsManager.uid.uri_encode(), date_str, reward_type, difficulty
 	]
 	_send_get(url, func(result, code, _headers, body):
-		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-			return
-		var data = _parse_json(body)
-		if typeof(data) == TYPE_DICTIONARY and data.has("token"):
-			_reward_tokens["%s:%s:%d" % [reward_type, date_str, difficulty]] = data["token"]
+		var token := ""
+		if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+			var data = _parse_json(body)
+			if typeof(data) == TYPE_DICTIONARY and data.has("token"):
+				token = String(data["token"])
+				_reward_tokens["%s:%s:%d" % [reward_type, date_str, difficulty]] = token
+		done.call(token)
 	)
 
-func claim_reward(reward_type: String, difficulty: SettingsManager.Difficulty) -> void:
+func claim_reward(reward_type: String, difficulty: SettingsManager.Difficulty, date_str: String = "") -> void:
 	if not is_configured():
 		return
-	var date_str := _today_string()
-	var token: String = _reward_tokens.get("%s:%s:%d" % [reward_type, date_str, difficulty], "")
+	if date_str == "":
+		date_str = _today_string()
+	_claim({"reward_type": reward_type, "difficulty": difficulty, "date": date_str}, true)
+
+# 실패한 청구는 기기에 적어뒀다가 다음 실행 때 다시 보낸다(서버가 같은 날 중복 지급을 막으므로
+# 다시 보내도 안전하다). 예전엔 네트워크가 잠깐 끊기면 그날 보상과 데일리 달력 기록이 사라졌다.
+# 서버가 날짜를 오늘 ±1일만 받으므로 400(invalid_date 등)이 오면 버린다 — 그래서 무한히 쌓이지 않는다.
+const PENDING_CLAIMS_PATH := "user://pending_reward_claims.json"
+
+# 마지막 청구가 실패해서 나중에 다시 보내려고 적어뒀는지(완료 화면 문구용).
+var last_claim_queued := false
+
+func _claim(claim: Dictionary, emit_result: bool) -> void:
+	var key := "%s:%s:%d" % [claim["reward_type"], claim["date"], claim["difficulty"]]
+	var token: String = _reward_tokens.get(key, "")
+	if token == "":
+		# 토큰이 없으면(시작할 때 오프라인이었거나, 재시도라 캐시가 비었거나) 지금 받아서 청구한다.
+		_fetch_reward_token(claim["reward_type"], claim["difficulty"], claim["date"], func(t: String) -> void:
+			_post_claim(claim, t, emit_result)
+		)
+		return
+	_post_claim(claim, token, emit_result)
+
+func _post_claim(claim: Dictionary, token: String, emit_result: bool) -> void:
 	var body := {
 		"uid": SettingsManager.uid,
-		"date": date_str,
-		"reward_type": reward_type,
-		"difficulty": difficulty,
+		"date": claim["date"],
+		"reward_type": claim["reward_type"],
+		"difficulty": claim["difficulty"],
 		"token": token,
 	}
 	_send_post("/claim-reward", body, func(result, code, _headers, resp_body):
-		if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-			request_failed.emit()
-			return
-		var data = _parse_json(resp_body)
+		var data = _parse_json(resp_body) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
 		if typeof(data) == TYPE_DICTIONARY and data.has("ok"):
+			_remove_pending_claim(claim)
 			_remember_balance(int(data.get("balance", -1)))
 			last_milestone_bonus = int(data.get("milestone_bonus", 0))
 			last_month_count = int(data.get("month_count", -1))
+			last_claim_queued = false
 			reward_claimed.emit(int(data.get("pix_granted", 0)), int(data.get("balance", 0)))
+			return
+		if result == HTTPRequest.RESULT_SUCCESS and code == 400:
+			_remove_pending_claim(claim)  # 날짜가 지났거나 형식이 틀림 — 다시 보내도 안 된다.
+			last_claim_queued = false
 		else:
+			_add_pending_claim(claim)
+			last_claim_queued = true
+		if emit_result:
 			request_failed.emit()
 	)
+
+func retry_pending_claims() -> void:
+	if not is_configured():
+		return
+	for claim: Dictionary in _load_pending_claims():
+		_claim(claim, false)
+
+func _load_pending_claims() -> Array:
+	if not FileAccess.file_exists(PENDING_CLAIMS_PATH):
+		return []
+	var data = JSON.parse_string(FileAccess.get_file_as_string(PENDING_CLAIMS_PATH))
+	var out := []
+	if typeof(data) == TYPE_ARRAY:
+		for c: Variant in data:
+			if typeof(c) == TYPE_DICTIONARY and c.has("reward_type") and c.has("date") and c.has("difficulty"):
+				out.append({"reward_type": String(c["reward_type"]), "date": String(c["date"]), "difficulty": int(c["difficulty"])})
+	return out
+
+func _save_pending_claims(claims: Array) -> void:
+	var f := FileAccess.open(PENDING_CLAIMS_PATH, FileAccess.WRITE)
+	if f == null:
+		push_warning("ShopClient: 보상 재시도 목록 저장 실패")
+		return
+	f.store_string(JSON.stringify(claims))
+
+func _add_pending_claim(claim: Dictionary) -> void:
+	var claims := _load_pending_claims()
+	if not claims.has(claim):
+		claims.append(claim)
+		_save_pending_claims(claims)
+
+func _remove_pending_claim(claim: Dictionary) -> void:
+	var claims := _load_pending_claims()
+	if claims.has(claim):
+		claims.erase(claim)
+		_save_pending_claims(claims)
 
 # month: "YYYYMM"(UTC, 데일리 퍼즐 날짜 기준). 캐시하지 않는다 — 화면을 열 때 한 번만 부른다.
 func fetch_daily_progress(month: String) -> void:

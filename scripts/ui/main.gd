@@ -330,7 +330,7 @@ func _build_profile_modal() -> Button:
 	stats_row.add_theme_constant_override("separation", 8)
 	var best_seconds := StatsManager.get_best_overall_seconds()
 	stats_row.add_child(_build_stat_tile("%d" % StatsManager.get_total_completions(), "총 클리어"))
-	stats_row.add_child(_build_stat_tile("%d일" % StatsManager.current_streak, "연속 도전"))
+	stats_row.add_child(_build_stat_tile("%d일" % StatsManager.current_streak, "연속 클리어"))
 	stats_row.add_child(_build_stat_tile(UIKit.format_seconds(best_seconds) if best_seconds >= 0.0 else "-", "베스트 기록"))
 	vbox.add_child(stats_row)
 

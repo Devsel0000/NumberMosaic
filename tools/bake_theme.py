@@ -62,10 +62,11 @@ def main(name, text_hex, mode):
     # 대비 TARGET_CONTRAST를 맞추는 경계 휘도에서 시작해, 저장본이 4.5 밑이면 대역을 좁혀 다시 굽는다.
     edge = TARGET_CONTRAST * (Lt + 0.05) - 0.05 if mode == "light" else (Lt + 0.05) / TARGET_CONTRAST - 0.05
     out_path = THEMES / f"{name}.jpg"
-    for step in range(10):
+    for step in range(25):  # 가는 결(대리석 무늬)은 링잉이 심해 더 좁혀야 한다
         lo, hi = (edge + 0.01 * step, 0.95) if mode == "light" else (0.003, edge - 0.005 * step)
         rgb = (to_srgb(band(lin, lo, hi)) * 255 + 0.5).astype(np.uint8)
-        Image.fromarray(rgb).save(out_path, quality=82, optimize=True)
+        # subsampling=0(4:4:4): 색 있는 가는 선(대리석 결)이 크로마 서브샘플링으로 번지면 대역 밖으로 샌다.
+        Image.fromarray(rgb).save(out_path, quality=82, optimize=True, subsampling=0)
         L = lum(to_lin(np.asarray(Image.open(out_path), dtype=np.float64) / 255.0))
         worst = contrast(Lt, L.min() if mode == "light" else L.max())
         if worst >= TARGET_CONTRAST - 0.1:

@@ -136,3 +136,11 @@ CREATE TABLE IF NOT EXISTS monthly_milestones (
   claimed_at INTEGER NOT NULL,
   PRIMARY KEY (uid, month, milestone)
 );
+
+-- 연속 데일리 일수(2026-10-05). daily_rewards의 daily_challenge 행은 지난달까지만 남기므로
+-- 행을 세서는 긴 연속 기록을 알 수 없어 따로 둔다. last_date = 마지막으로 깬 데일리 날짜(UTC).
+CREATE TABLE IF NOT EXISTS daily_streaks (
+  uid TEXT PRIMARY KEY,
+  last_date TEXT NOT NULL,
+  streak INTEGER NOT NULL
+);

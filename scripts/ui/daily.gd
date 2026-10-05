@@ -34,6 +34,8 @@ var _daily_loading := false
 var _progress: Dictionary = {}
 var _progress_failed := false
 var _today := Time.get_date_dict_from_system(true)
+# 달력은 이번 달과 지난달만 넘겨 본다 — 서버가 지난달까지만 보관한다(2026-10-05 소유자 결정).
+var _viewing_last_month := false
 
 func _ready() -> void:
 	_toast_layer = CanvasLayer.new()
@@ -44,7 +46,22 @@ func _ready() -> void:
 	LeaderboardClient.daily_fetch_failed.connect(_on_daily_fetch_failed)
 	ShopClient.daily_progress_fetched.connect(_on_progress_fetched)
 	_refresh_dynamic()
-	ShopClient.fetch_daily_progress("%04d%02d" % [_today.year, _today.month])
+	ShopClient.fetch_daily_progress(_view_month_key())
+
+# 보고 있는 달 {year, month}.
+func _view_month() -> Dictionary:
+	if not _viewing_last_month:
+		return {"year": _today.year, "month": _today.month}
+	if _today.month == 1:
+		return {"year": _today.year - 1, "month": 12}
+	return {"year": _today.year, "month": _today.month - 1}
+
+func _view_month_key() -> String:
+	var m := _view_month()
+	return "%04d%02d" % [m.year, m.month]
+
+func _month_word() -> String:
+	return "지난달" if _viewing_last_month else "이번 달"
 
 func _build_shell() -> void:
 	anchor_right = 1.0
@@ -110,7 +127,7 @@ func _refresh_dynamic() -> void:
 	_content_slot.add_child(_build_calendar())
 	_content_slot.add_child(_build_milestones())
 	var note := UIKit.styled_label(
-		"데일리 퍼즐을 깬 날이 표시돼요. 날짜는 데일리 퍼즐 기준이라 한국 시간 오전 9시에 바뀌어요.",
+		"데일리 퍼즐을 깬 날이 표시돼요. 날짜는 데일리 퍼즐 기준이라 한국 시간 오전 9시에 바뀌어요. 기록은 지난달까지만 보관해요.",
 		_colors.text_secondary, 11)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_content_slot.add_child(note)
@@ -123,8 +140,9 @@ func _build_summary_row() -> HBoxContainer:
 	row.add_theme_constant_override("separation", 10)
 	var streak := "%d일" % int(_progress.get("streak", 0)) if _known() else "—"
 	var count := "%d회" % int(_progress.get("count", 0)) if _known() else "—"
-	row.add_child(_stat_tile(streak, "연속 플레이"))
-	row.add_child(_stat_tile(count, "이번 달 데일리"))
+	# "연속 데일리" — 프로필의 "연속 클리어"(아무 판이나, 기기 날짜)와 다른 값이라 이름을 구분한다.
+	row.add_child(_stat_tile(streak, "연속 데일리"))
+	row.add_child(_stat_tile(count, "%s 데일리" % _month_word()))
 	return row
 
 func _stat_tile(value: String, caption: String) -> PanelContainer:
@@ -157,7 +175,16 @@ func _build_calendar() -> PanelContainer:
 	vbox.add_theme_constant_override("separation", 10)
 	margin.add_child(vbox)
 
-	vbox.add_child(UIKit.styled_label("%d년 %d월" % [_today.year, _today.month], _colors.text_primary, 15))
+	var view := _view_month()
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 6)
+	header.add_child(_month_nav_button("◀", not _viewing_last_month, true))
+	var title := UIKit.styled_label("%d년 %d월" % [view.year, view.month], _colors.text_primary, 15)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_child(title)
+	header.add_child(_month_nav_button("▶", _viewing_last_month, false))
+	vbox.add_child(header)
 	if _progress_failed:
 		vbox.add_child(UIKit.styled_label("기록을 불러오지 못했어요", _colors.text_secondary, 11))
 
@@ -175,14 +202,35 @@ func _build_calendar() -> PanelContainer:
 	var played := {}
 	for d: Variant in _progress.get("days", []):
 		played[String(d)] = true
-	var first_unix := Time.get_unix_time_from_datetime_dict({"year": _today.year, "month": _today.month, "day": 1})
+	var first_unix := Time.get_unix_time_from_datetime_dict({"year": view.year, "month": view.month, "day": 1})
 	var first_weekday: int = Time.get_date_dict_from_unix_time(first_unix).weekday
 	for _i in first_weekday:
 		grid.add_child(Control.new())
 	for day in range(1, _days_in_month(first_unix) + 1):
-		var key := "%04d%02d%02d" % [_today.year, _today.month, day]
-		grid.add_child(_day_cell(day, played.has(key), day == _today.day))
+		var key := "%04d%02d%02d" % [view.year, view.month, day]
+		grid.add_child(_day_cell(day, played.has(key), not _viewing_last_month and day == _today.day))
 	return panel
+
+# 갈 수 없는 쪽(이번 달에서 ▶, 지난달에서 ◀)은 숨기지 않고 비활성으로 둔다 — 제목이 옆으로 흔들리지 않게.
+func _month_nav_button(text: String, enabled: bool, to_last_month: bool) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(UIKit.MIN_TOUCH, UIKit.MIN_TOUCH)
+	button.focus_mode = Control.FOCUS_NONE
+	button.disabled = not enabled
+	UIKit.apply_flat_button(button, Color(0, 0, 0, 0), _colors.text_primary if enabled else _colors.grid_line, 999)
+	UIKit.pin_default_font(button)
+	button.pressed.connect(_on_month_nav_pressed.bind(to_last_month))
+	return button
+
+func _on_month_nav_pressed(to_last_month: bool) -> void:
+	if to_last_month == _viewing_last_month:
+		return
+	_viewing_last_month = to_last_month
+	_progress = {}
+	_progress_failed = false
+	_refresh_dynamic()
+	ShopClient.fetch_daily_progress(_view_month_key())
 
 static func _days_in_month(first_unix: int) -> int:
 	var month: int = Time.get_date_dict_from_unix_time(first_unix).month
@@ -208,7 +256,7 @@ func _day_cell(day: int, played: bool, is_today: bool) -> PanelContainer:
 func _build_milestones() -> VBoxContainer:
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 8)
-	vbox.add_child(UIKit.styled_label("이번 달 출석 보너스", _colors.text_primary, 15))
+	vbox.add_child(UIKit.styled_label("%s 출석 보너스" % _month_word(), _colors.text_primary, 15))
 	var count := int(_progress.get("count", 0))
 	var claimed: Array = _progress.get("claimed", [])
 	for threshold: int in MONTHLY_MILESTONE_PIX:
@@ -233,7 +281,7 @@ func _build_milestones() -> VBoxContainer:
 		elif claimed.has(threshold) or claimed.has(float(threshold)):
 			status = "✓ 받음"
 		else:
-			status = "%d회 남음" % maxi(threshold - count, 0)
+			status = ("%d회 부족" if _viewing_last_month else "%d회 남음") % maxi(threshold - count, 0)
 		var status_label := UIKit.styled_label(status, _colors.text_secondary, 12)
 		status_label.custom_minimum_size = Vector2(64, 0)
 		status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -243,6 +291,9 @@ func _build_milestones() -> VBoxContainer:
 	return vbox
 
 func _on_progress_fetched(progress: Dictionary) -> void:
+	# 달을 빠르게 넘기면 이전 달 응답이 늦게 올 수 있다 — 지금 보는 달 것이 아니면 버린다.
+	if not progress.is_empty() and String(progress.get("month", "")) != _view_month_key():
+		return
 	_progress = progress
 	_progress_failed = progress.is_empty()
 	_refresh_dynamic()
