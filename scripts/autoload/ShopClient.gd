@@ -18,6 +18,8 @@ signal request_failed
 # 할지 픽을 충전해야 할지 알 수 없었다.
 signal item_purchased(success: bool, item_id: String, already_owned: bool, balance: int, error_code: String)
 signal owned_items_fetched(items: Array)
+# 데일리 화면의 달력·연속 기록·월간 보너스 진행(GET /daily-progress). 실패하면 빈 Dictionary.
+signal daily_progress_fetched(progress: Dictionary)
 # 힌트 등 반복 소비 결과. hint_reason은 요청할 때 넘긴 값 그대로 돌아온다
 # (여러 힌트를 거의 동시에 눌렀을 때 어느 응답이 어느 요청 것인지 구분하기
 # 위함). already_spent가 true면 같은 요청이 네트워크 재시도로 이미 한 번
@@ -33,6 +35,11 @@ const TIMEOUT_SECONDS := 8.0
 # 방지는 안 되지만, 최소한 서버를 안 거친 curl 조작은 막는다 — 리더보드
 # 데일리 토큰과 같은 설계(backend/shop/src/index.js의 verifyRewardToken 참고).
 var _reward_tokens: Dictionary = {}
+
+# 마지막 보상 청구에서 같이 받은 월간 보너스(데일리 N회 달성)와 그 달 데일리 횟수.
+# reward_claimed 신호를 받는 쪽이 읽는다(신호 인자를 늘리면 기존 연결이 전부 깨진다).
+var last_milestone_bonus: int = 0
+var last_month_count: int = -1
 
 # 신원(uid)이 바뀌었을 때 uid에 묶인 캐시를 전부 버린다. AccountManager가
 # 계정 연결에 성공한 직후 부른다.
@@ -318,9 +325,21 @@ func claim_reward(reward_type: String, difficulty: SettingsManager.Difficulty) -
 		var data = _parse_json(resp_body)
 		if typeof(data) == TYPE_DICTIONARY and data.has("ok"):
 			_remember_balance(int(data.get("balance", -1)))
+			last_milestone_bonus = int(data.get("milestone_bonus", 0))
+			last_month_count = int(data.get("month_count", -1))
 			reward_claimed.emit(int(data.get("pix_granted", 0)), int(data.get("balance", 0)))
 		else:
 			request_failed.emit()
+	)
+
+# month: "YYYYMM"(UTC, 데일리 퍼즐 날짜 기준). 캐시하지 않는다 — 화면을 열 때 한 번만 부른다.
+func fetch_daily_progress(month: String) -> void:
+	if not is_configured():
+		daily_progress_fetched.emit({})
+		return
+	_send_get("/daily-progress?uid=%s&month=%s" % [SettingsManager.uid.uri_encode(), month], func(result, code, _headers, body):
+		var data = _parse_json(body) if result == HTTPRequest.RESULT_SUCCESS and code == 200 else null
+		daily_progress_fetched.emit(data if typeof(data) == TYPE_DICTIONARY else {})
 	)
 
 # IAPManager가 실제 Play Billing 구매를 성공적으로 마치면(아직 플러그인 미설치라

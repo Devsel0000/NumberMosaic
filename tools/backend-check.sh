@@ -20,7 +20,7 @@ cp "$ROOT/backend/leaderboard/src/index.js" "$WORK/leaderboard.mjs"
 cp "$ROOT/backend/shop/src/index.js" "$WORK/shop.mjs"
 cp "$ROOT/tools/backend_check/cron_test.mjs" "$WORK/"
 cp "$ROOT/tools/backend_check/price_parity_test.mjs" "$WORK/"
-cp "$ROOT/scripts/ui/customize_presets.gd" "$ROOT/scripts/ui/shop.gd" "$WORK/"
+cp "$ROOT/scripts/ui/customize_presets.gd" "$ROOT/scripts/ui/shop.gd" "$ROOT/scripts/ui/daily.gd" "$WORK/"
 
 status=0
 echo "== syntax"

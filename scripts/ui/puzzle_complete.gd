@@ -383,8 +383,12 @@ func _on_reward_claimed(pix_granted: int, _balance: int) -> void:
 	_reward_pending = false
 	if _reward_value_label != null:
 		_reward_value_label.text = "픽 +%d" % pix_granted if pix_granted > 0 else "오늘은 이미 받았어요"
-	if _reward_chip != null and pix_granted > 0:
-		_reward_chip_label.text = "픽 +%d" % pix_granted
+		# 데일리 월간 보너스(이번 달 7/14/21/28회째)를 같이 받았으면 따로 적는다.
+		if ShopClient.last_milestone_bonus > 0:
+			_reward_value_label.text += " · %d회 보너스 +%d" % [ShopClient.last_month_count, ShopClient.last_milestone_bonus]
+	var total := pix_granted + ShopClient.last_milestone_bonus
+	if _reward_chip != null and total > 0:
+		_reward_chip_label.text = "픽 +%d" % total
 		_reward_chip.visible = true
 
 # ShopClient의 실패 신호는 요청을 가리지 않는다. 보상을 기다리는 중일 때만 보상 실패로 본다.

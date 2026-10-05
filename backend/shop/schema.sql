@@ -125,3 +125,14 @@ CREATE TABLE IF NOT EXISTS registered_uids (
   uid           TEXT PRIMARY KEY,
   registered_at INTEGER NOT NULL
 );
+
+-- 월간 데일리 출석 보너스 지급 기록(2026-10-05). 한 달(month = "YYYYMM", UTC)에 기준(7/14/21/28)마다
+-- 한 번만. PK가 중복 지급을 막는다. 돈이 걸린 기록이라 보관 기간 정리 대상이 아니다.
+CREATE TABLE IF NOT EXISTS monthly_milestones (
+  uid TEXT NOT NULL,
+  month TEXT NOT NULL,
+  milestone INTEGER NOT NULL,
+  pix_granted INTEGER NOT NULL,
+  claimed_at INTEGER NOT NULL,
+  PRIMARY KEY (uid, month, milestone)
+);

@@ -142,12 +142,13 @@ npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
 | 표 | 지우는 기준 | 근거 |
 |---|---|---|
 | `used_reward_tokens` | **48시간** 지난 nonce | 보상 토큰 유효기간 24시간 |
-| `daily_rewards` | 보상 날짜가 **3일** 지난 행 | 보상 날짜는 오늘 ±1일만 받는다(`withinDateSlop`) |
+| `daily_rewards` | `normal_mode` 행 중 보상 날짜가 **3일** 지난 행 | 보상 날짜는 오늘 ±1일만 받는다(`withinDateSlop`) |
 | `ad_rewards` | 보상 날짜가 **3일** 지난 행 | 광고 보상은 서버의 오늘(UTC) 날짜로만 센다 |
 
 ⚠️ **돈이 걸린 기록은 지우지 않는다** — `purchases`(지우면 옛 영수증으로 픽을 다시 받을
 수 있다), `pix_spends`(환불 분쟁 근거), `pix_balances`·`owned_items`·`ad_removal`(현재 상태),
-`linked_devices`. `tools/backend-check.sh`가 이 표들을 건드리면 실패하도록 막고 있다.
+`linked_devices`, `monthly_milestones`. `daily_rewards`의 **`daily_challenge` 행도 지우지 않는다** —
+데일리 달력·연속 기록·월간 보너스가 이 행을 센다(2026-10-05). `tools/backend-check.sh`가 이 표들을 건드리면 실패하도록 막고 있다.
 
 - cron은 **배포해야** 등록된다(`npm run deploy`). 로그는 `npx wrangler tail`.
 
@@ -244,6 +245,23 @@ npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
   같거나 낮은 난이도로 다시 청구하면 `already_claimed: true`.
 - 응답: `{ ok: true, pix_granted, balance }`. 토큰이 안 맞으면
   `401 invalid_or_missing_token`.
+- `daily_challenge`를 새로 받으면 **월간 출석 보너스**도 같이 판정한다(2026-10-05): 그 달
+  (`date`의 `YYYYMM`) `daily_challenge` 행이 7/14/21/28개 이상인데 아직 안 받은 기준마다
+  `MONTHLY_MILESTONE_PIX`(30/50/70/100픽)를 준다. `monthly_milestones`의 PK가 중복 지급을 막는다.
+  응답에 `milestone_bonus`(이번에 준 보너스 합, 대개 0)와 `month_count`가 더 붙는다.
+  `pix_granted`에는 보너스가 **안 들어 있다.** 금액은 앱 `scripts/ui/daily.gd`에도 표시용
+  사본이 있다 — `tools/backend-check.sh`가 양쪽 일치를 검사한다.
+
+### `GET /daily-progress?uid=&month=YYYYMM`
+
+```json
+{ "month": "202610", "days": ["20261001", "20261003"], "count": 2, "claimed": [], "milestones": {"7": 30, "14": 50, "21": 70, "28": 100}, "streak": 1 }
+```
+
+- 앱의 데일리 탭(달력·연속 기록·보너스 진행). `days`는 그 달 `daily_challenge`를 받은 날
+  (= 데일리를 깬 날, UTC 날짜). `streak`은 오늘(오늘 아직이면 어제)부터 끊김 없이 깬 날 수 —
+  최근 400일까지만 센다. `month`를 빼면 이번 달(UTC). 한도 LENIENT.
+- ⚠️ 서버에 기록이 남는 건 **보상을 청구한 판뿐**이다. 오프라인에서 깬 데일리는 안 남는다.
 
 ### `GET /admob-ssv`
 

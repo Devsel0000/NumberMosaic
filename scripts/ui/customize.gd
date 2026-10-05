@@ -22,7 +22,7 @@ extends Control
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const SETTINGS_SCENE := "res://scenes/Settings.tscn"
 const SHOP_SCENE := "res://scenes/Shop.tscn"
-const LEADERBOARD_SCENE := "res://scenes/Leaderboard.tscn"
+const DAILY_SCENE := "res://scenes/Daily.tscn"
 
 # 미리보기 카드용 고정 패턴(5x5) — 실제 퍼즐이 아니라 "칸 세 종류가 이렇게
 # 보인다"를 보여주기 위한 장식용 무늬.
@@ -159,7 +159,7 @@ func _build_shell() -> void:
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_child(_grid)
 
-	root.add_child(UIKit.build_bottom_tab_bar(_colors, "customize", Callable(), _on_shop_pressed, _on_back_pressed, _on_leaderboard_pressed, _on_settings_pressed))
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "customize", Callable(), _on_shop_pressed, _on_back_pressed, _on_daily_pressed, _on_settings_pressed))
 
 	# 팝업 레이어는 root 다음에 붙여서 항상 위에 그려지게 한다. 팝업이 닫혀
 	# 있을 땐 자식이 없고, mouse_filter가 IGNORE라 아래 타일 클릭을 막지 않는다.
@@ -891,8 +891,8 @@ func _on_settings_pressed() -> void:
 func _on_shop_pressed() -> void:
 	get_tree().change_scene_to_file(SHOP_SCENE)
 
-func _on_leaderboard_pressed() -> void:
-	get_tree().change_scene_to_file(LEADERBOARD_SCENE)
+func _on_daily_pressed() -> void:
+	get_tree().change_scene_to_file(DAILY_SCENE)
 
 # 안드로이드 하드웨어 뒤로가기. project.godot의 quit_on_go_back을 껐기 때문에
 # 화면마다 직접 받아야 한다(안 받으면 버튼이 먹통이 된다).

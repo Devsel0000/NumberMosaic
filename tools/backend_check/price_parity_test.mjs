@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 const shopSrc = readFileSync("shop.mjs", "utf8");
 const presets = readFileSync("customize_presets.gd", "utf8");
 const shopUi = readFileSync("shop.gd", "utf8");
+const dailyUi = readFileSync("daily.gd", "utf8");
 
 let fail = 0;
 const ok = (cond, name) => { if (!cond) fail++; console.log((cond ? "PASS " : "FAIL ") + name); };
@@ -33,5 +34,15 @@ const amounts = table(shopSrc, "PIX_AMOUNTS");
 for (const [, amt, sku] of shopUi.matchAll(/"amount":\s*"([\d,]+) 픽"[^\n]*?"sku":\s*"([a-z0-9_]+)"/g)) {
 	ok(amounts[sku] === Number(amt.replace(/,/g, "")), `pix pack ${sku}: shown ${amt} == server ${amounts[sku]}`);
 }
+// 월간 데일리 보너스: 데일리 화면 표시액 == 서버 지급액
+const serverMilestones = table(shopSrc, "MONTHLY_MILESTONE_PIX");
+const clientMilestones = {};
+{
+	const start = dailyUi.indexOf("const MONTHLY_MILESTONE_PIX := {");
+	const end = dailyUi.indexOf("}", start);
+	for (const [, k, v] of dailyUi.slice(start, end).matchAll(/^\s*(\d+):\s*(\d+)/gm)) clientMilestones[k] = Number(v);
+}
+ok(Object.keys(serverMilestones).length > 0, "server has MONTHLY_MILESTONE_PIX");
+ok(JSON.stringify(serverMilestones) === JSON.stringify(clientMilestones), `monthly milestones: server ${JSON.stringify(serverMilestones)} == client ${JSON.stringify(clientMilestones)}`);
 console.log(`PRICE PARITY — failures: ${fail}`);
 process.exit(fail ? 1 : 0);

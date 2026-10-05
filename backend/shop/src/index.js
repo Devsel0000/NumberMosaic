@@ -88,6 +88,15 @@ const NORMAL_MODE_PIX = { 0: 2, 1: 5, 2: 10 };
 const DAILY_CHALLENGE_PIX = 10;
 const AD_REWARD_PIX = 50;
 const AD_REWARD_DAILY_CAP = 2;
+// 한 달(UTC 기준 reward_date의 YYYYMM)에 데일리를 N번 깨면 한 번 더 주는 보너스.
+// 클라이언트 표시용 사본은 scripts/ui/daily.gd의 MONTHLY_MILESTONE_PIX — 양쪽을 같이 고칠 것
+// (tools/backend_check/price_parity_test.mjs가 검사한다).
+const MONTHLY_MILESTONE_PIX = {
+	7: 30,
+	14: 50,
+	21: 70,
+	28: 100,
+};
 
 const MAX_UID_LEN = 64;
 const REWARD_TOKEN_VALID_SECONDS = 24 * 3600;
@@ -749,7 +758,14 @@ async function handleClaimReward(request, env) {
 			// 이미 쓴 토큰이거나 그 사이에 다른 요청이 먼저 청구했다.
 			return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
 		}
-		return json({ ok: true, pix_granted: DAILY_CHALLENGE_PIX, balance: await getBalance(env, uid) });
+		const milestone = await grantMonthlyMilestones(env, uid, date);
+		return json({
+			ok: true,
+			pix_granted: DAILY_CHALLENGE_PIX,
+			milestone_bonus: milestone.bonus,
+			month_count: milestone.count,
+			balance: await getBalance(env, uid),
+		});
 	}
 
 	// normal_mode: 그날 깬 최고 난이도 기준. 이미 그날 더 쉬운 난이도로 받았으면
@@ -799,6 +815,96 @@ async function handleClaimReward(request, env) {
 	}
 
 	return json({ ok: true, already_claimed: true, pix_granted: 0, balance: await getBalance(env, uid) });
+}
+
+// ---------- 월간 데일리 출석 보너스 ----------
+//
+// daily_rewards의 'daily_challenge' 행이 곧 "그날 데일리를 깼다"는 기록이다(그래서 이 행은
+// 보관 기간 정리에서 지우지 않는다 — runRetentionCleanup 참고). 그 달 행 수가 기준을 넘었는데
+// 아직 안 준 보너스를 전부 준다. "딱 7번째일 때만"이 아니라 "7 이상인데 안 받았으면"인 이유:
+// 두 날짜를 거의 동시에 청구하면 둘 다 8을 세서 7이 영영 빠질 수 있다.
+// 기준마다 기록 insert + 지급을 한 batch로 묶어, PK 충돌(이미 받음)이면 둘 다 롤백된다.
+function monthCountStatement(db, uid, month) {
+	return db
+		.prepare("SELECT COUNT(*) AS cnt FROM daily_rewards WHERE uid = ?1 AND reward_type = 'daily_challenge' AND reward_date LIKE ?2")
+		.bind(uid, `${month}%`);
+}
+
+async function grantMonthlyMilestones(env, uid, date) {
+	const db = env.mosaic_shop;
+	const month = date.slice(0, 6);
+	const row = await monthCountStatement(db, uid, month).first();
+	const count = row ? row.cnt : 0;
+	let bonus = 0;
+	for (const [threshold, pix] of Object.entries(MONTHLY_MILESTONE_PIX)) {
+		if (count < Number(threshold)) continue;
+		try {
+			await db.batch([
+				db
+					.prepare("INSERT INTO monthly_milestones (uid, month, milestone, pix_granted, claimed_at) VALUES (?1, ?2, ?3, ?4, ?5)")
+					.bind(uid, month, Number(threshold), pix, Math.floor(Date.now() / 1000)),
+				db
+					.prepare(
+						`INSERT INTO pix_balances (uid, balance) VALUES (?1, ?2)
+						 ON CONFLICT(uid) DO UPDATE SET balance = balance + excluded.balance`
+					)
+					.bind(uid, pix),
+			]);
+			bonus += pix;
+		} catch (_e) {
+			// 이미 받은 기준.
+		}
+	}
+	return { count, bonus };
+}
+
+// 데일리 화면의 달력·연속 기록·보너스 진행. 날짜는 전부 데일리 퍼즐 날짜(UTC)다.
+//   GET /daily-progress?uid=&month=YYYYMM
+//   → { month, days: ["YYYYMMDD", ...], count, claimed: [7, ...], milestones: {7: 30, ...}, streak }
+// streak: 오늘(또는 오늘 아직 안 했으면 어제)부터 끊김 없이 깬 날 수.
+async function handleDailyProgress(request, env) {
+	const url = new URL(request.url);
+	const uid = String(url.searchParams.get("uid") || "").trim();
+	const month = String(url.searchParams.get("month") || todayUtc().slice(0, 6)).trim();
+	if (uid === "" || uid.length > MAX_UID_LEN) return json({ error: "invalid_uid" }, 400);
+	if (!/^\d{6}$/.test(month)) return json({ error: "invalid_month" }, 400);
+	if (!(await isAuthorized(env, request, uid))) return unauthorized(env);
+
+	const db = env.mosaic_shop;
+	const [monthRows, claimedRows, recentRows] = await db.batch([
+		db
+			.prepare("SELECT reward_date FROM daily_rewards WHERE uid = ?1 AND reward_type = 'daily_challenge' AND reward_date LIKE ?2 ORDER BY reward_date")
+			.bind(uid, `${month}%`),
+		db.prepare("SELECT milestone FROM monthly_milestones WHERE uid = ?1 AND month = ?2").bind(uid, month),
+		// ponytail: 연속 기록은 최근 400일까지만 센다. 그 이상이 흔해지면 streak 칸을 따로 저장.
+		db
+			.prepare("SELECT reward_date FROM daily_rewards WHERE uid = ?1 AND reward_type = 'daily_challenge' ORDER BY reward_date DESC LIMIT 400")
+			.bind(uid),
+	]);
+	const days = monthRows.results.map((r) => r.reward_date);
+	return json({
+		month,
+		days,
+		count: days.length,
+		claimed: claimedRows.results.map((r) => r.milestone),
+		milestones: MONTHLY_MILESTONE_PIX,
+		streak: countStreak(new Set(recentRows.results.map((r) => r.reward_date)), Date.now()),
+	});
+}
+
+function countStreak(dates, nowMs) {
+	const fmt = (ms) => {
+		const d = new Date(ms);
+		return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
+	};
+	let ms = nowMs;
+	if (!dates.has(fmt(ms))) ms -= 86400000;
+	let streak = 0;
+	while (dates.has(fmt(ms))) {
+		streak++;
+		ms -= 86400000;
+	}
+	return streak;
 }
 
 // ---------- 광고 시청 보상 (AdMob SSV) ----------
@@ -937,6 +1043,7 @@ const SHOP_UID_TABLES = [
 	"owned_items",
 	"ad_removal",
 	"daily_rewards",
+	"monthly_milestones",
 	"ad_rewards",
 	"purchases",
 	"pix_spends",
@@ -1171,12 +1278,14 @@ async function handleLinkAccount(request, env) {
 //
 // 중복 지급을 막으려고 남기는 "흔적" 표만 지운다. 하루 한 번.
 //   - used_reward_tokens: 보상 토큰 유효기간(24시간)이 지나면 nonce가 다시 쓰일 수 없다.
-//   - daily_rewards / ad_rewards: 보상 날짜는 오늘 ±1일만 받는다(withinDateSlop /
-//     todayUtc). 그보다 오래된 날짜의 행은 다시 조회될 일이 없다. 여유를 둬 3일.
+//   - daily_rewards('normal_mode' 행만) / ad_rewards: 보상 날짜는 오늘 ±1일만 받는다
+//     (withinDateSlop / todayUtc). 그보다 오래된 날짜의 행은 다시 조회될 일이 없다. 여유를 둬 3일.
 //
 // ⚠️ **돈이 걸린 기록은 지우지 않는다**: purchases(같은 purchase_token 재지급 방지 —
 // 지우면 옛 영수증으로 픽을 다시 받을 수 있다), pix_spends(차감 원장 — 환불 분쟁 근거),
-// pix_balances / owned_items / ad_removal(현재 상태), linked_devices. 여기 추가하지 말 것.
+// pix_balances / owned_items / ad_removal(현재 상태), linked_devices, monthly_milestones.
+// daily_rewards의 'daily_challenge' 행도 지우지 않는다 — 데일리 달력·연속 기록이고, 지우면
+// 그 달 횟수가 줄어 월간 보너스 판정이 틀어진다(2026-10-05). 여기 추가하지 말 것.
 const USED_REWARD_TOKEN_RETENTION_SECONDS = 2 * 24 * 3600;
 const REWARD_DEDUP_RETENTION_DAYS = 3;
 
@@ -1193,12 +1302,15 @@ async function runRetentionCleanup(env) {
 		env.mosaic_shop
 			.prepare("DELETE FROM used_reward_tokens WHERE used_at < ?1")
 			.bind(now - USED_REWARD_TOKEN_RETENTION_SECONDS),
-		env.mosaic_shop.prepare("DELETE FROM daily_rewards WHERE reward_date < ?1").bind(cutoffDate),
+		// 'daily_challenge' 행은 지우지 않는다 — 데일리 달력·연속 기록·월간 보너스가 이 행을 센다.
+		env.mosaic_shop.prepare("DELETE FROM daily_rewards WHERE reward_type = 'normal_mode' AND reward_date < ?1").bind(cutoffDate),
 		env.mosaic_shop.prepare("DELETE FROM ad_rewards WHERE reward_date < ?1").bind(cutoffDate),
 	]);
 	const [tokens, daily, ads] = results.map((r) => r?.meta?.changes ?? 0);
 	console.log(`retention cleanup: used_reward_tokens=${tokens} daily_rewards=${daily} ad_rewards=${ads}`);
 }
+
+export { countStreak, grantMonthlyMilestones };
 
 export default {
 	async scheduled(_event, env, ctx) {
@@ -1236,6 +1348,10 @@ export default {
 		if (url.pathname === "/reward-token" && request.method === "GET") {
 			if (!(await checkRateLimit(env, "RATE_LIMITER_LENIENT", request))) return tooManyRequests();
 			return handleRewardToken(request, env);
+		}
+		if (url.pathname === "/daily-progress" && request.method === "GET") {
+			if (!(await checkRateLimit(env, "RATE_LIMITER_LENIENT", request))) return tooManyRequests();
+			return handleDailyProgress(request, env);
 		}
 		if (url.pathname === "/claim-reward" && request.method === "POST") {
 			if (!(await checkRateLimit(env, "RATE_LIMITER_STRICT", request))) return tooManyRequests();

@@ -872,7 +872,66 @@ static func apply_line_edit_style(line_edit: LineEdit, colors: Dictionary) -> vo
 	focus.set_border_width_all(2)
 	line_edit.add_theme_stylebox_override("focus", focus)
 
-static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_customize: Callable, on_shop: Callable, on_home: Callable, on_leaderboard: Callable, on_settings: Callable) -> PanelContainer:
+# 데일리 퍼즐 "DAY n" 배지는 순전히 장식용 카운터다(백엔드/리더보드와 무관).
+# 이 기준일 이후 경과 일수 + 1로 계산한다.
+const DAILY_COUNTER_EPOCH := "2026-01-01T00:00:00"
+
+# "오늘의 데일리 퍼즐" 카드. 홈과 데일리 탭이 같이 쓴다.
+# 데일리 퍼즐의 실제 시드/난이도/격자는 서버가 정한다(GET /daily). 여기 표시값은
+# 요청 없이 미리 보여주기 위한 로컬 사본이고(서버와 같은 요일 규칙),
+# 실제로 시작할 때는 항상 서버 응답을 쓴다 — GameManager.begin_daily_puzzle 참고.
+# 목업은 이 자리에 "전 세계 N명 도전 중" 문구도 있지만, 실제 숫자가 아닌 걸 있는 것처럼
+# 보이면 오해를 줄 수 있어 뺐다.
+static func build_daily_card(colors: Dictionary, loading: bool, on_challenge: Callable) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", panel_style(colors.bg_inverse, 22))
+
+	var inner_margin := MarginContainer.new()
+	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		inner_margin.add_theme_constant_override(side, 20)
+	panel.add_child(inner_margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	inner_margin.add_child(vbox)
+
+	var header := HBoxContainer.new()
+	var title := styled_label("오늘의 데일리 퍼즐", colors.text_oninverse, 17)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	header.add_child(styled_label("DAY %d" % _daily_day_number(), colors.text_oninverse, 11))
+	vbox.add_child(header)
+
+	var content_row := HBoxContainer.new()
+	content_row.add_theme_constant_override("separation", 14)
+	vbox.add_child(content_row)
+
+	var daily := GameManager.today_daily_preset()
+	var daily_label: String = SettingsManager.difficulty_label(daily["difficulty"])
+	var desc := "%d×%d(%s) · 실수 %d회 제한" % [daily["grid_size"], daily["grid_size"], daily_label, GameManager.mistake_limit]
+	var desc_label := styled_label(desc, colors.text_oninverse, 13)
+	desc_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content_row.add_child(desc_label)
+
+	var challenge_button := Button.new()
+	challenge_button.text = "불러오는 중" if loading else "도전하기"
+	challenge_button.custom_minimum_size = Vector2(112, 46)
+	challenge_button.focus_mode = Control.FOCUS_NONE
+	challenge_button.disabled = loading
+	apply_flat_button(challenge_button, colors.accent, colors.text_oninverse, 999)
+	challenge_button.pressed.connect(on_challenge)
+	content_row.add_child(challenge_button)
+
+	return panel
+
+static func _daily_day_number() -> int:
+	var today := Time.get_date_dict_from_system(true)
+	var today_unix := Time.get_unix_time_from_datetime_dict(today)
+	var epoch_unix := Time.get_unix_time_from_datetime_string(DAILY_COUNTER_EPOCH)
+	return int((today_unix - epoch_unix) / 86400.0) + 1
+
+static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_customize: Callable, on_shop: Callable, on_home: Callable, on_daily: Callable, on_settings: Callable) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := panel_style(colors.bg_surface, 0)
 	style.border_width_top = 1
@@ -891,10 +950,9 @@ static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_cust
 	row.add_child(_build_tab_item(colors, "꾸미기", active_tab == "customize", on_customize))
 	row.add_child(_build_tab_item(colors, "상점", active_tab == "shop", on_shop))
 	row.add_child(_build_tab_item(colors, "홈", active_tab == "home", on_home))
-	# 라벨은 "순위" — 기준 해상도가 384라 탭 하나에 약 72px뿐이고, "리더보드"(4글자)는
-	# 잘릴 위험이 있다. 다른 탭이 1~3글자라 길이 균형도 이쪽이 낫다.
-	# (화면 제목은 그대로 "리더보드"다. active_tab id도 "leaderboard" 그대로.)
-	row.add_child(_build_tab_item(colors, "순위", active_tab == "leaderboard", on_leaderboard))
+	# 2026-10-05 이 자리는 "순위"(리더보드)였다. 리더보드는 홈 상단 🏆 버튼으로 옮겼고,
+	# 여기는 데일리 퍼즐(달력·연속 기록·월간 보너스)이다. 탭 하나에 약 72px뿐이라 3글자.
+	row.add_child(_build_tab_item(colors, "데일리", active_tab == "daily", on_daily))
 	row.add_child(_build_tab_item(colors, "설정", active_tab == "settings", on_settings))
 
 	return panel

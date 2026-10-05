@@ -17,6 +17,7 @@ const MAIN_SCENE := "res://scenes/Main.tscn"
 const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
 const SHOP_SCENE := "res://scenes/Shop.tscn"
 const SETTINGS_SCENE := "res://scenes/Settings.tscn"
+const DAILY_SCENE := "res://scenes/Daily.tscn"
 # 서버는 점수를 8일치 보관한다(backend/leaderboard의 SCORE_RETENTION_DAYS). 탭을
 # 늘리면 오래된 날짜는 늘 비어 보이니 서버 쪽 보관 기간도 같이 늘릴 것.
 const DATE_TAB_COUNT := 7
@@ -132,7 +133,8 @@ func _build_shell() -> void:
 
 	# 하단 탭바는 root의 마지막 자식. 위의 ScrollContainer가 SIZE_EXPAND_FILL이라
 	# 남는 높이를 다 먹고, 탭바는 자기 높이만큼만 차지하며 바닥에 붙는다.
-	root.add_child(UIKit.build_bottom_tab_bar(_colors, "leaderboard", _on_customize_pressed, _on_shop_pressed, _on_back_pressed, Callable(), _on_settings_pressed))
+	# 리더보드는 2026-10-05부터 탭이 아니라 홈 🏆 버튼으로 들어오는 화면이라 켜진 탭이 없다.
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "", _on_customize_pressed, _on_shop_pressed, _on_back_pressed, _on_daily_pressed, _on_settings_pressed))
 
 func _build_top_bar() -> MarginContainer:
 	var margin := MarginContainer.new()
@@ -377,6 +379,9 @@ func _on_report_finished(success: bool) -> void:
 
 func _show_toast(text: String) -> void:
 	UIKit.show_toast(_toast_layer, _colors, text)
+
+func _on_daily_pressed() -> void:
+	get_tree().change_scene_to_file(DAILY_SCENE)
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)

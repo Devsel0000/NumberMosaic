@@ -13,10 +13,7 @@ const SETTINGS_SCENE := "res://scenes/Settings.tscn"
 const LEADERBOARD_SCENE := "res://scenes/Leaderboard.tscn"
 const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
 const SHOP_SCENE := "res://scenes/Shop.tscn"
-
-# 데일리 퍼즐 "DAY n" 배지는 순전히 장식용 카운터다(백엔드/리더보드와 무관).
-# 이 기준일 이후 경과 일수 + 1로 계산한다.
-const DAILY_COUNTER_EPOCH := "2026-01-01T00:00:00"
+const DAILY_SCENE := "res://scenes/Daily.tscn"
 
 # 난이도 카드의 설명 문구만 여기서 들고 있다. 이름("쉬움"/"보통"/...)은
 # SettingsManager.DIFFICULTY_LABELS 하나만 쓴다 — 예전엔 label을 여기에도 적어둬서
@@ -97,11 +94,11 @@ func _build_ui() -> void:
 	margin.add_child(content)
 
 	content.add_child(_build_header())
-	content.add_child(_build_daily_card())
+	content.add_child(UIKit.build_daily_card(_colors, _daily_loading, _on_daily_puzzle_pressed))
 	content.add_child(UIKit.spacer())
 	content.add_child(_build_bottom_actions())
 
-	root.add_child(UIKit.build_bottom_tab_bar(_colors, "home", _on_customize_pressed, _on_shop_pressed, Callable(), _on_leaderboard_pressed, _on_settings_pressed))
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "home", _on_customize_pressed, _on_shop_pressed, Callable(), _on_daily_pressed, _on_settings_pressed))
 
 	# 프로필은 화면 이동이 아니라 목업처럼 모달로 뜬다 — 항상 최상단(다른 모든
 	# 자식보다 나중에 add_child)에 있어야 탭바 위까지 덮을 수 있다.
@@ -116,14 +113,26 @@ func _build_header() -> HBoxContainer:
 
 	var title := UIKit.styled_label("데일리모자이크", _colors.text_primary, 22)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# 이 줄(제목 + 픽칩 + 🏆 + 아바타)은 기준 해상도 384에서 가용폭 344에 빠듯하다.
+	# 예전엔 폭 넓은 폰트를 고르면 아바타가 화면 밖으로 밀려났다. 제목을 줄여서라도
+	# 버튼들은 화면 안에 남게 한다 — **clip_text를 빼지 말 것.**
+	title.clip_text = true
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(title)
 
 	row.add_child(UIKit.build_pix_chip(_colors, _pix_balance, 13))
 
-	# 리더보드 버튼은 **일부러 없앴다.** 하단 탭바에 "순위" 탭이 생겨 중복인 데다,
-	# 이 줄(제목 + 픽칩 + 버튼 + 아바타)이 기준 해상도 384에서 가용폭 344를 넘겨
-	# (실측 366) 폭 넓은 폰트를 고르면 아바타가 화면 밖으로 밀려났다.
-	# 버튼을 빼면 262로 줄어 여유가 생긴다. **다시 넣지 말 것.**
+	# 리더보드 입구(2026-10-05). 하단 탭의 "순위" 자리를 데일리 탭에 내주고 여기로 왔다.
+	var leaderboard_button := Button.new()
+	leaderboard_button.text = "🏆"
+	leaderboard_button.custom_minimum_size = Vector2(UIKit.MIN_TOUCH, UIKit.MIN_TOUCH)
+	leaderboard_button.focus_mode = Control.FOCUS_NONE
+	UIKit.apply_flat_button(leaderboard_button, _colors.bg_surface, _colors.text_primary, 999, _colors.grid_line, 1)
+	leaderboard_button.add_theme_font_size_override("font_size", 18)
+	UIKit.pin_default_font(leaderboard_button)
+	leaderboard_button.pressed.connect(_on_leaderboard_pressed)
+	row.add_child(leaderboard_button)
+
 	row.add_child(_build_avatar_button(UIKit.MIN_TOUCH, 15))
 
 	return row
@@ -166,53 +175,6 @@ func _avatar_display() -> String:
 func _avatar_initial() -> String:
 	var name := SettingsManager.nickname.strip_edges()
 	return name.substr(0, 1) if name != "" else "?"
-
-func _build_daily_card() -> PanelContainer:
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_inverse, 22))
-
-	var inner_margin := MarginContainer.new()
-	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		inner_margin.add_theme_constant_override(side, 20)
-	panel.add_child(inner_margin)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
-	inner_margin.add_child(vbox)
-
-	var header := HBoxContainer.new()
-	var title := UIKit.styled_label("오늘의 데일리 퍼즐", _colors.text_oninverse, 17)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
-	header.add_child(UIKit.styled_label("DAY %d" % _daily_day_number(), _colors.text_oninverse, 11))
-	vbox.add_child(header)
-
-	# 목업은 이 자리에 "전 세계 N명 도전 중" 문구도 있지만, 리더보드 백엔드가
-	# 없어서 실제 숫자가 아닌 걸 있는 것처럼 보이면 오해를 줄 수 있어 뺐다.
-	var content_row := HBoxContainer.new()
-	content_row.add_theme_constant_override("separation", 14)
-	vbox.add_child(content_row)
-
-	# 데일리 퍼즐의 실제 시드/난이도/격자는 서버가 정한다(GET /daily). 여기 표시값은
-	# 요청 없이 미리 보여주기 위한 로컬 사본이고(서버와 같은 요일 규칙),
-	# 실제로 시작할 때는 항상 서버 응답을 쓴다 — GameManager.begin_daily_puzzle 참고.
-	var daily := GameManager.today_daily_preset()
-	var daily_label: String = SettingsManager.difficulty_label(daily["difficulty"])
-	var desc := "%d×%d(%s) · 실수 %d회 제한" % [daily["grid_size"], daily["grid_size"], daily_label, GameManager.mistake_limit]
-	var desc_label := UIKit.styled_label(desc, _colors.text_oninverse, 13)
-	desc_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content_row.add_child(desc_label)
-
-	var challenge_button := _build_pill_button(
-		"불러오는 중" if _daily_loading else "도전하기", _colors.accent, _colors.text_oninverse
-	)
-	challenge_button.custom_minimum_size = Vector2(112, 46)
-	challenge_button.disabled = _daily_loading
-	challenge_button.pressed.connect(_on_daily_puzzle_pressed)
-	content_row.add_child(challenge_button)
-
-	return panel
 
 # 탭바 바로 위 하단 액션 블록: "새 게임"을 누르면 그 위로 난이도 카드 그리드가
 # 펼쳐지고(아코디언), 저장된 판이 있으면 "이어하기"가 그 아래 항상 보인다.
@@ -598,12 +560,6 @@ func _build_card_button(title: String, subtitle: String, bg: Color, title_color:
 
 	return button
 
-func _daily_day_number() -> int:
-	var today := Time.get_date_dict_from_system(true)
-	var today_unix := Time.get_unix_time_from_datetime_dict(today)
-	var epoch_unix := Time.get_unix_time_from_datetime_string(DAILY_COUNTER_EPOCH)
-	return int((today_unix - epoch_unix) / 86400.0) + 1
-
 func _on_continue_pressed() -> void:
 	get_tree().change_scene_to_file(GAME_SCENE)
 
@@ -662,6 +618,9 @@ func _on_uid_copy_pressed() -> void:
 
 func _on_leaderboard_pressed() -> void:
 	get_tree().change_scene_to_file(LEADERBOARD_SCENE)
+
+func _on_daily_pressed() -> void:
+	get_tree().change_scene_to_file(DAILY_SCENE)
 
 func _on_shop_pressed() -> void:
 	get_tree().change_scene_to_file(SHOP_SCENE)

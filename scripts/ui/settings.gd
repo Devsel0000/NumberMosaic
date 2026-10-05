@@ -16,7 +16,7 @@ const MAIN_SCENE := "res://scenes/Main.tscn"
 const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
 const SHOP_SCENE := "res://scenes/Shop.tscn"
 const TUTORIAL_SCENE := "res://scenes/Tutorial.tscn"
-const LEADERBOARD_SCENE := "res://scenes/Leaderboard.tscn"
+const DAILY_SCENE := "res://scenes/Daily.tscn"
 const LICENSES_SCENE := "res://scenes/Licenses.tscn"
 
 # 개인정보처리방침을 올려둔 공개 주소. uid·닉네임·기록을 서버로 보내므로 Play 등록에
@@ -106,7 +106,7 @@ func _build_shell() -> void:
 	content.add_child(_build_action_row("오픈소스 라이선스", "이 앱에 쓰인 오픈소스 소프트웨어와 글꼴·음원의 라이선스입니다.", "보기", _on_licenses_pressed))
 
 	# 뒤로가기 버튼 대신, 다른 화면과 같은 하단 탭바를 둔다(항상 떠 있는 내비게이션).
-	root.add_child(UIKit.build_bottom_tab_bar(_colors, "settings", _on_customize_pressed, _on_shop_pressed, _on_back_pressed, _on_leaderboard_pressed, Callable()))
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "settings", _on_customize_pressed, _on_shop_pressed, _on_back_pressed, _on_daily_pressed, Callable()))
 
 func _refresh_account_row() -> void:
 	UIKit.clear_children(_account_slot)
@@ -561,8 +561,8 @@ func _on_shop_pressed() -> void:
 func _on_customize_pressed() -> void:
 	get_tree().change_scene_to_file(CUSTOMIZE_SCENE)
 
-func _on_leaderboard_pressed() -> void:
-	get_tree().change_scene_to_file(LEADERBOARD_SCENE)
+func _on_daily_pressed() -> void:
+	get_tree().change_scene_to_file(DAILY_SCENE)
 
 func _on_bgm_volume_changed(value: float) -> void:
 	SettingsManager.bgm_volume = clampf(value, 0.0, 1.0)

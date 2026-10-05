@@ -46,8 +46,43 @@ ok(!lbLog.some((s) => /nickname_locks|linked_devices|player_stats/.test(s.sql)),
 
 ok(Math.abs(find(shopLog, "used_reward_tokens")?.args[0] - (now - 48 * 3600)) <= 2, "used_reward_tokens cutoff = 48h");
 ok(find(shopLog, "daily_rewards")?.args[0] === fmt(3), `daily_rewards cutoff = ${fmt(3)}`);
+ok(find(shopLog, "daily_rewards")?.sql.includes("reward_type = 'normal_mode'"), "daily_rewards keeps daily_challenge rows (calendar / monthly bonus)");
 ok(find(shopLog, "ad_rewards")?.args[0] === fmt(3), `ad_rewards cutoff = ${fmt(3)}`);
-ok(!shopLog.some((s) => /purchases|pix_spends|pix_balances|owned_items|ad_removal|linked_devices|registered_uids/.test(s.sql)), "shop never deletes money records");
+ok(!shopLog.some((s) => /purchases|pix_spends|pix_balances|owned_items|ad_removal|linked_devices|registered_uids|monthly_milestones/.test(s.sql)), "shop never deletes money records");
 ok(typeof lb.fetch === "function" && typeof shop.fetch === "function", "fetch handlers still exported");
+// 연속 기록: 오늘 안 했으면 어제부터 센다.
+const { countStreak } = await import("./shop.mjs");
+const day = (n) => fmt(n);
+ok(countStreak(new Set([day(0), day(1), day(2), day(4)]), Date.now()) === 3, "streak counts back from today");
+ok(countStreak(new Set([day(1), day(2)]), Date.now()) === 2, "streak still alive if only yesterday is done");
+ok(countStreak(new Set([day(2)]), Date.now()) === 0, "streak broken after a missed day");
+// 월간 보너스: 기준을 넘긴 만큼만, 한 번씩만 준다(PK 충돌 = 이미 받음).
+{
+	const { grantMonthlyMilestones } = await import("./shop.mjs");
+	const granted = new Set();
+	let credited = 0;
+	let monthCount = 0;
+	const db = {
+		prepare(sql) {
+			const st = { sql, args: [], bind(...a) { st.args = a; return st; }, async first() { return { cnt: monthCount }; } };
+			return st;
+		},
+		async batch(stmts) {
+			const key = stmts[0].args.slice(0, 3).join(":");
+			if (granted.has(key)) throw new Error("UNIQUE constraint failed");
+			granted.add(key);
+			credited += stmts[1].args[1];
+		},
+	};
+	const env = { mosaic_shop: db };
+	monthCount = 6;
+	ok((await grantMonthlyMilestones(env, "u", "20261006")).bonus === 0, "milestone: 6 plays -> no bonus");
+	monthCount = 8; // 두 날짜가 동시에 들어와 7을 건너뛰어도
+	ok((await grantMonthlyMilestones(env, "u", "20261008")).bonus === 30, "milestone: 8 plays -> 7-play bonus still paid");
+	ok((await grantMonthlyMilestones(env, "u", "20261009")).bonus === 0, "milestone: no double grant");
+	monthCount = 28;
+	ok((await grantMonthlyMilestones(env, "u", "20261028")).bonus === 50 + 70 + 100, "milestone: 28 plays -> remaining three");
+	ok(credited === 250 && granted.has("u:202610:7"), "milestone: month key is YYYYMM, total 250");
+}
 console.log(`CRON TESTS — failures: ${fail}`);
 process.exit(fail ? 1 : 0);

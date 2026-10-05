@@ -85,6 +85,8 @@ git은 `master`보다 `ui-redesign-and-customization`이 앞서 있다(PR로 합
 - [x] ~~릴리스 키스토어 생성~~ → 2026-09-08 (`C:\Users\kts64\keystores\`, 비밀번호는
       환경 변수). 키스토어 파일은 **다른 곳에 백업**해 둘 것 — 잃어버리면 같은 앱으로
       업데이트를 못 올린다(Play 앱 서명을 쓰면 업로드 키 재설정은 가능).
+- [ ] 🔴 **shop 서버 재배포** — 데일리 탭(달력·월간 보너스, 2026-10-05)용 새 표·경로.
+      `cd backend/shop && npm run db:init && npm run deploy`. 보너스 금액(30/50/70/100)도 확정할 것.
 - [ ] **스토어 등록 자산** — `icon.svg`는 128×128 임시 도형이다. 512×512 아이콘,
       피처 그래픽, 스크린샷, 스토어 설명이 전부 없다.
 - [ ] **AdMob UMP 동의 화면(GDPR)** — EEA 사용자에게 필요. 코드 작업이지만 AdMob
@@ -234,6 +236,47 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 ---
 
 ## 미출시 (작업 중)
+
+**2026-10-05 · 데일리 탭(달력·연속 기록·월간 출석 보너스) + 리더보드를 홈 상단으로**
+
+소유자 요청: 하단 탭 "순위" 자리를 데일리 퍼즐 화면으로 바꾸고, 리더보드는 홈 상단바에서 연다.
+이번 달 데일리를 7·14·21·28번 깨면 픽을 더 준다. **금액(30/50/70/100픽, 월 최대 250)은
+소유자가 안 정해서 임시로 잡은 값이다** — 바꾸려면 서버·앱 두 곳을 같이(검사가 막아준다).
+
+- `backend/shop/src/index.js`
+  - `MONTHLY_MILESTONE_PIX` + `grantMonthlyMilestones()` — `daily_challenge` 보상을 새로 받을 때
+    그 달 횟수를 세서 넘긴 기준의 보너스를 준다. **"딱 N번째"가 아니라 "N 이상인데 안 받음"**으로
+    판정한다(두 날짜를 거의 동시에 청구하면 둘 다 8을 세서 7이 영영 빠질 수 있다). 기준마다
+    기록 insert + 지급을 한 batch로 묶어 PK 충돌이면 둘 다 롤백.
+  - `GET /daily-progress` 신규 — 그 달 깬 날, 횟수, 받은 기준, 연속 일수.
+  - **보관 기간 정리가 `daily_rewards`의 `daily_challenge` 행을 더는 지우지 않는다.** 예전엔
+    3일 뒤 지웠는데, 이 행이 곧 "데일리를 깬 날" 기록이라 지우면 달력이 비고 그 달 횟수가 줄어
+    보너스 판정이 틀어진다. `normal_mode` 행만 지운다. **되돌리지 말 것.** 사용자당 하루 1행이라 작다.
+    ⚠️ 이 변경 전에 이미 지워진 날(10/2 이전)은 복구되지 않는다 — 출시 전이라 영향 없음.
+  - `monthly_milestones`를 계정 입양 대상(`SHOP_UID_TABLES`)에 추가.
+- `backend/shop/schema.sql` — `monthly_milestones` 표 신규.
+- `tools/backend_check/cron_test.mjs` — `daily_challenge` 행 보존, 연속 일수 계산, 월간 보너스
+  지급(기준 건너뛰어도 지급 / 두 번 안 줌 / 월 키 `YYYYMM`) 검사 추가.
+  `price_parity_test.mjs` + `backend-check.sh` — 서버/앱 보너스 금액 일치 검사.
+- `scripts/ui/daily.gd` + `scenes/Daily.tscn` — 신규 데일리 탭. 오늘 카드, 연속 플레이·이번 달
+  횟수, 달력(깬 날 = 진한 원 — accent 위 흰 글자는 4.5:1 미달이라 bg_inverse를 썼다), 보너스 4단계.
+  서버 기록을 못 받으면 숫자 대신 "—"와 "기록을 불러오지 못했어요".
+- `scripts/ui/ui_kit.gd` — 홈의 데일리 카드를 `build_daily_card()`로 올렸다(홈·데일리 탭 공용).
+  탭바 4번째를 "순위" → "데일리"(`active_tab` id `daily`, 인자 이름 `on_daily`).
+- `scripts/ui/main.gd` — 상단바에 🏆(리더보드) 버튼. 예전 주석이 "버튼을 다시 넣지 말 것"이라
+  했던 이유(폭 넓은 폰트에서 아바타가 화면 밖으로 밀림)는 **제목에 `clip_text`를 걸어** 해결했다 —
+  이제 좁으면 제목이 "…"로 줄고 버튼은 남는다. 기본 폰트 384폭에서 실측 확인. 홈의 데일리 카드는 그대로 뒀다.
+- `scripts/ui/leaderboard.gd` — 켜진 탭 없음(`""`), 탭바의 데일리로 이동 추가.
+- `scripts/ui/customize.gd` / `settings.gd` / `shop.gd` — 탭 콜백을 리더보드 → 데일리로.
+- `scripts/autoload/ShopClient.gd` — `fetch_daily_progress()` + `daily_progress_fetched` 신호,
+  청구 응답의 `milestone_bonus`/`month_count`를 `last_milestone_bonus`/`last_month_count`에 보관
+  (`reward_claimed` 신호 인자를 늘리면 기존 연결이 깨져서 변수로 뒀다).
+- `scripts/ui/puzzle_complete.gd` — 보너스를 받은 판이면 "픽 +10 · 7회 보너스 +30".
+- `README.md`, `backend/shop/README.md` — 탭 구성, 새 API, 정리 기준.
+- 검증: `godot-check.sh`·`backend-check.sh` 전부 통과. 홈·데일리·리더보드를 창 모드로 띄워 384×683
+  레이아웃 확인. **배포된 서버엔 아직 새 경로가 없어서** 데일리 탭은 지금 "—"로 나온다(정상 동작).
+- 🔴 **서버 반영 필요(소유자):** `cd backend/shop && npm run db:init && npm run deploy`.
+  `db:init`은 `IF NOT EXISTS`라 기존 데이터는 그대로다. 배포 전엔 보너스도 달력도 동작하지 않는다.
 
 **2026-10-05 · 나뭇잎 테마에 사진 적용 — 800픽에 평면 색만 주던 문제 해결**
 
