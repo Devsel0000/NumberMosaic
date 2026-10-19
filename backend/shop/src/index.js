@@ -401,6 +401,9 @@ async function handlePurchaseItem(request, env) {
 			.run();
 	} catch (_e) {
 		await refundPix(env, uid, price);
+		// 같은 구매가 동시에 두 번 들어와(버튼 연타·재시도) 다른 쪽이 먼저 기록했으면 실패가 아니다.
+		const owned = await env.mosaic_shop.prepare("SELECT 1 FROM owned_items WHERE uid = ?1 AND item_id = ?2").bind(uid, itemId).first();
+		if (owned) return json({ ok: true, already_owned: true, balance: await getBalance(env, uid) });
 		return json({ error: "purchase_failed" }, 500);
 	}
 
@@ -459,6 +462,9 @@ async function handleSpendPix(request, env) {
 			.run();
 	} catch (_e) {
 		await refundPix(env, uid, price);
+		// 같은 nonce가 동시에 두 번 들어와 다른 쪽이 먼저 기록했다 — 한 번만 차감됐으니 성공이다.
+		const spent = await env.mosaic_shop.prepare("SELECT amount FROM pix_spends WHERE nonce = ?1").bind(nonce).first();
+		if (spent) return json({ ok: true, already_spent: true, amount_spent: spent.amount, balance: await getBalance(env, uid) });
 		return json({ error: "spend_failed" }, 500);
 	}
 

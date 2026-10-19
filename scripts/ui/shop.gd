@@ -16,9 +16,6 @@ extends Control
 # 준비 중이라는 토스트만 뜬다 — 안 되는 걸 되는 척하지 않기 위함.
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
-const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
-const SETTINGS_SCENE := "res://scenes/Settings.tscn"
-const DAILY_SCENE := "res://scenes/Daily.tscn"
 const TOAST_SECONDS := 1.6
 
 # pricing.xlsx의 "유료 픽 구매" 표 그대로 — backend/shop/src/index.js의
@@ -108,7 +105,7 @@ func _build_shell() -> void:
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margin.add_child(_content)
 
-	root.add_child(UIKit.build_bottom_tab_bar(_colors, "shop", _on_customize_pressed, Callable(), _on_back_pressed, _on_daily_pressed, _on_settings_pressed))
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "shop", self))
 
 func _refresh_dynamic() -> void:
 	UIKit.clear_children(_pix_chip_slot)
@@ -427,15 +424,6 @@ func _on_ad_watch_failed(reason: String) -> void:
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
-
-func _on_customize_pressed() -> void:
-	get_tree().change_scene_to_file(CUSTOMIZE_SCENE)
-
-func _on_settings_pressed() -> void:
-	get_tree().change_scene_to_file(SETTINGS_SCENE)
-
-func _on_daily_pressed() -> void:
-	get_tree().change_scene_to_file(DAILY_SCENE)
 
 # 안드로이드 하드웨어 뒤로가기. project.godot의 quit_on_go_back을 껐기 때문에
 # 화면마다 직접 받아야 한다(안 받으면 버튼이 먹통이 된다).

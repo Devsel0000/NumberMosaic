@@ -256,6 +256,38 @@ Gradle 빌드 전환까지 끝나서 `dailymosaic.apk`가 실제로 나오는 �
 
 ## 미출시 (작업 중)
 
+**2026-10-19 · 전체 코드 점검 — 버그 수정 + 중복 정리**
+
+버그:
+- `scripts/autoload/ShopClient.gd` — 요청을 보내는 것부터 실패하면(`HTTPRequest.request() != OK`) 응답 콜백을
+  **아예 안 불렀다.** 힌트(`spend_pix`)는 응답을 기다리는 동안 격자·뒤로가기를 막아두므로 화면이 영영 잠겼고,
+  구매·결제 검증도 응답 없이 멈췄다. 키가 없을 땐 반대로 `request_failed`가 두 번 나갔다. `_send_get`/`_send_post`를
+  `_send()` 하나로 합치고 "어떤 실패든 콜백을 정확히 한 번" 부르게 했다(실패 신호는 콜백이 보낸다).
+- `scripts/ui/game.gd` — "단서 하나 보기"는 칸 9개를 차례로 확정해서, 중간에 판이 풀리면 남은 칸마다 완료 신호가
+  또 왔다 → 기록·점수 제출·보상 청구가 여러 번 나갔다. `_on_puzzle_completed`/`_on_game_over`에 `_finished` 가드.
+- `scripts/ui/game.gd` — 퍼즐 생성 로딩 중 두 손가락으로 화면을 만지면 아직 없는 `grid_container`를 읽어 오류가 났다.
+- `scripts/ui/main.gd`, `daily.gd` — `LeaderboardClient`가 이어 푼 데일리를 제출하려고 토큰을 다시 받을 때 쏘는
+  `daily_fetched`를 홈/데일리 화면이 받아서 **누르지도 않은 데일리가 시작될 수 있었다.** 자기가 요청한 때만 반응한다.
+- `scripts/autoload/SettingsManager.gd` — 설정 파일을 임시 파일에 쓰고 바꿔치기한다. 이 파일엔 다시 발급받을 수
+  없는 기기 인증 키가 있어서, 쓰는 도중 앱이 죽어 깨지면 그 기기의 픽·구매에 영영 접근 못 했다. 바꿔치기가 안 되는
+  환경이면 예전처럼 직접 쓴다.
+- `backend/leaderboard/src/index.js` `handleQuery` — `limit`이 음수면 SQLite가 "제한 없음"으로 읽어 그 날 순위 전체를
+  한 번에 가져갈 수 있었다. 1~100 정수로 자른다.
+- `backend/shop/src/index.js` `handlePurchaseItem`/`handleSpendPix` — 같은 구매·같은 nonce가 동시에 두 번 오면
+  늦은 쪽이 환불 후 500을 돌려줬다(돈은 안전했지만 앱엔 "실패"로 보였다). 다른 쪽이 기록했으면
+  `already_owned`/`already_spent`로 성공 응답. **서버 재배포해야 적용.**
+
+정리(동작 변화 없음):
+- `scripts/ui/ui_kit.gd` — 하단 탭바가 탭 목록(`TABS`)과 씬 이동을 직접 맡는다. `build_bottom_tab_bar(colors, active, screen)`.
+  탭바를 쓰는 6개 화면이 똑같은 `_on_customize/shop/settings/daily_pressed`와 씬 경로 상수를 각자 들고 있던 걸 지웠다.
+- `UIKit.build_back_button()` — "←" 버튼 4벌(daily/game/leaderboard/licenses)을 하나로. 터치 타깃 44×44를 보장한다
+  (licenses만 크기가 있었고 나머지 셋은 글자에 딱 붙어 있었다).
+- `scripts/ui/game.gd` — 힌트 가격 찾는 반복문을 `CustomizePresets.find`로, "힌트는 미구현" 옛 주석 정정.
+- `scripts/autoload/LeaderboardClient.gd` — 응답 파싱 중복을 `_parse_ok`로.
+
+검증: `godot-check.sh`·`backend-check.sh` 통과. 게임은 실행하지 않았다(화면 확인 안 함).
+설정·꾸미기·상점 화면 코드는 구조만 훑었고 줄 단위로 다 읽지는 않았다.
+
 **2026-10-06 · 성인 광고 차단 → 버전 3**
 
 - **버그: 광고 내용 등급 상한이 없어 성인 광고가 나왔다**(소유자 실기 확인). AdMob은 상한을 안 정하면 MA(성인)까지

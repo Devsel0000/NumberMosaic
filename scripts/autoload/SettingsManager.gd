@@ -275,7 +275,16 @@ func save_settings() -> void:
 	# uid를 못 찾아 새로 발급하고, 그 사용자의 서버 데이터가 통째로 끊긴다.
 	# 한 줄이면 그 사고를 막는다 — 지우지 말 것.
 	config.set_value("profile", "uid", device_uid)
-	config.save(SETTINGS_PATH)
+	# 임시 파일에 쓰고 바꿔치기한다. 이 파일엔 다시 발급받을 수 없는 기기 인증 키가 들어 있어서,
+	# 쓰는 도중 앱이 죽어 파일이 깨지면 그 기기의 픽·구매 기록에 영영 접근하지 못한다.
+	var tmp_path := SETTINGS_PATH + ".tmp"
+	var err := config.save(tmp_path)
+	if err == OK:
+		err = DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp_path), ProjectSettings.globalize_path(SETTINGS_PATH))
+		if err != OK:
+			err = config.save(SETTINGS_PATH)  # 바꿔치기가 안 되는 환경이면 예전처럼 직접 쓴다.
+	if err != OK:
+		push_warning("SettingsManager: 설정 저장 실패 (%s)" % error_string(err))
 
 func load_settings() -> void:
 	var config := ConfigFile.new()

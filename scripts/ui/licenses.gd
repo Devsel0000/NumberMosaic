@@ -96,17 +96,7 @@ func _build_top_bar() -> MarginContainer:
 	row.add_theme_constant_override("separation", 4)
 	margin.add_child(row)
 
-	var back_button := Button.new()
-	back_button.text = "←"
-	back_button.flat = true
-	back_button.custom_minimum_size = Vector2(UIKit.MIN_TOUCH, UIKit.MIN_TOUCH)
-	back_button.focus_mode = Control.FOCUS_NONE
-	back_button.add_theme_color_override("font_color", _colors.text_primary)
-	back_button.add_theme_color_override("font_hover_color", _colors.accent)
-	back_button.add_theme_font_size_override("font_size", 20)
-	UIKit.pin_default_font(back_button)
-	back_button.pressed.connect(_on_back_pressed)
-	row.add_child(back_button)
+	row.add_child(UIKit.build_back_button(_colors, _on_back_pressed))
 
 	var title := UIKit.styled_label("오픈소스 라이선스", _colors.text_primary, 20)
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER

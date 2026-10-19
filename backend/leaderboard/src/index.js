@@ -549,7 +549,9 @@ async function handleQuery(request, env) {
 	const url = new URL(request.url);
 	const date = url.searchParams.get("date") || todayUtc();
 	const requestedUid = url.searchParams.get("uid") || "";
-	const limit = Math.min(Number(url.searchParams.get("limit")) || DEFAULT_LIMIT, MAX_LIMIT);
+	// 1~MAX_LIMIT 정수로 자른다. 예전엔 음수가 그대로 SQL LIMIT에 들어가 SQLite가 "제한 없음"으로
+	// 읽었다 — limit=-1 하나로 그 날 순위 전체를 한 번에 긁어갈 수 있었다.
+	const limit = Math.max(1, Math.min(Math.floor(Number(url.searchParams.get("limit"))) || DEFAULT_LIMIT, MAX_LIMIT));
 
 	if (dateToUtcMs(date) === null) {
 		return json({ error: "invalid_date" }, 400);

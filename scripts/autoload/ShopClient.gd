@@ -149,46 +149,34 @@ func _register_device() -> bool:
 	return true
 
 func _send_get(path: String, on_complete: Callable) -> void:
-	if not await ensure_auth():
-		# 실제 네트워크 실패와 같은 모양으로 알려서 호출부의 실패 처리를 그대로 탄다.
-		request_failed.emit()
-		on_complete.call(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
-		return
-	var request := HTTPRequest.new()
-	request.timeout = TIMEOUT_SECONDS
-	add_child(request)
-	request.request_completed.connect(func(result, code, headers, body):
-		request.queue_free()
-		on_complete.call(result, code, headers, body)
-	)
-	var err := request.request(BASE_URL + path, auth_headers())
-	if err != OK:
-		request.queue_free()
-		request_failed.emit()
+	_send(HTTPClient.METHOD_GET, path, "", on_complete)
 
 func _send_post(path: String, body_dict: Dictionary, on_complete: Callable) -> void:
-	if not await ensure_auth():
-		request_failed.emit()
+	_send(HTTPClient.METHOD_POST, path, JSON.stringify(body_dict), on_complete)
+
+# ⚠️ 어떤 실패든(키 없음 / 요청을 못 보냄 / 응답 실패) **on_complete를 반드시 한 번 부른다.**
+# 실패 신호(request_failed 등)는 on_complete 쪽이 보낸다. 예전엔 request()가 바로 실패하면
+# on_complete를 안 불러서 힌트·구매 화면이 응답을 영원히 기다리며 입력이 잠겼고, 키가 없을
+# 땐 반대로 request_failed가 두 번 나갔다.
+func _send(method: HTTPClient.Method, path: String, body: String, on_complete: Callable) -> void:
+	var fail := func() -> void:
 		on_complete.call(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedStringArray(), PackedByteArray())
+	if not await ensure_auth():
+		fail.call()
 		return
 	var request := HTTPRequest.new()
 	request.timeout = TIMEOUT_SECONDS
 	add_child(request)
-	request.request_completed.connect(func(result, code, headers, body):
+	request.request_completed.connect(func(result, code, headers, resp_body):
 		request.queue_free()
-		on_complete.call(result, code, headers, body)
+		on_complete.call(result, code, headers, resp_body)
 	)
 	var headers := auth_headers()
-	headers.append("Content-Type: application/json")
-	var err := request.request(
-		BASE_URL + path,
-		headers,
-		HTTPClient.METHOD_POST,
-		JSON.stringify(body_dict)
-	)
-	if err != OK:
+	if method == HTTPClient.METHOD_POST:
+		headers.append("Content-Type: application/json")
+	if request.request(BASE_URL + path, headers, method, body) != OK:
 		request.queue_free()
-		request_failed.emit()
+		fail.call()
 
 func _parse_json(body: PackedByteArray) -> Variant:
 	var parser := JSON.new()

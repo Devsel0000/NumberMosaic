@@ -931,7 +931,35 @@ static func _daily_day_number() -> int:
 	var epoch_unix := Time.get_unix_time_from_datetime_string(DAILY_COUNTER_EPOCH)
 	return int((today_unix - epoch_unix) / 86400.0) + 1
 
-static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_customize: Callable, on_shop: Callable, on_home: Callable, on_daily: Callable, on_settings: Callable) -> PanelContainer:
+# 화면 왼쪽 위 "←". 상단바에 패널 없이 얹히므로 글자색은 그 화면 배경에 맞춘 text_primary.
+static func build_back_button(colors: Dictionary, on_pressed: Callable) -> Button:
+	var button := Button.new()
+	button.text = "←"
+	button.flat = true
+	# 글자(20px)에 딱 붙으면 손끝으로 누르기 어렵다 — 터치 타깃 크기를 보장한다.
+	button.custom_minimum_size = Vector2(MIN_TOUCH, MIN_TOUCH)
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_color_override("font_color", colors.text_primary)
+	button.add_theme_color_override("font_hover_color", colors.accent)
+	button.add_theme_font_size_override("font_size", 20)
+	pin_default_font(button)
+	button.pressed.connect(on_pressed)
+	return button
+
+# 탭 순서·라벨·이동할 씬. 이동은 전부 여기서 한다 — 예전엔 탭바를 쓰는 화면 6개가 똑같은
+# _on_xxx_pressed 함수 4~5개씩(씬 경로 상수까지)을 각자 들고 있었다.
+# 2026-10-05 4번째 자리는 "순위"(리더보드)였다. 리더보드는 홈 상단 🏆 버튼으로 옮겼고,
+# 여기는 데일리 퍼즐(달력·연속 기록·월간 보너스)이다. 탭 하나에 약 72px뿐이라 3글자.
+const TABS := [
+	["customize", "꾸미기", "res://scenes/Customize.tscn"],
+	["shop", "상점", "res://scenes/Shop.tscn"],
+	["home", "홈", "res://scenes/Main.tscn"],
+	["daily", "데일리", "res://scenes/Daily.tscn"],
+	["settings", "설정", "res://scenes/Settings.tscn"],
+]
+
+# active_tab: 지금 화면의 탭 id(누르면 아무 일 없음). 탭이 아닌 화면(리더보드)은 "".
+static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, screen: Node) -> PanelContainer:
 	var panel := PanelContainer.new()
 	var style := panel_style(colors.bg_surface, 0)
 	style.border_width_top = 1
@@ -947,13 +975,11 @@ static func build_bottom_tab_bar(colors: Dictionary, active_tab: String, on_cust
 
 	var row := HBoxContainer.new()
 	margin.add_child(row)
-	row.add_child(_build_tab_item(colors, "꾸미기", active_tab == "customize", on_customize))
-	row.add_child(_build_tab_item(colors, "상점", active_tab == "shop", on_shop))
-	row.add_child(_build_tab_item(colors, "홈", active_tab == "home", on_home))
-	# 2026-10-05 이 자리는 "순위"(리더보드)였다. 리더보드는 홈 상단 🏆 버튼으로 옮겼고,
-	# 여기는 데일리 퍼즐(달력·연속 기록·월간 보너스)이다. 탭 하나에 약 72px뿐이라 3글자.
-	row.add_child(_build_tab_item(colors, "데일리", active_tab == "daily", on_daily))
-	row.add_child(_build_tab_item(colors, "설정", active_tab == "settings", on_settings))
+	for tab: Array in TABS:
+		var active: bool = tab[0] == active_tab
+		var scene: String = tab[2]
+		var callback := Callable() if active else func() -> void: screen.get_tree().change_scene_to_file(scene)
+		row.add_child(_build_tab_item(colors, tab[1], active, callback))
 
 	return panel
 

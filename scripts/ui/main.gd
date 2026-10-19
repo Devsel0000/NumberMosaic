@@ -9,11 +9,7 @@ extends Control
 # 안 쓰고 SIZE_EXPAND_FILL 스페이서로 똑같이 구현한다.
 
 const GAME_SCENE := "res://scenes/Game.tscn"
-const SETTINGS_SCENE := "res://scenes/Settings.tscn"
 const LEADERBOARD_SCENE := "res://scenes/Leaderboard.tscn"
-const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
-const SHOP_SCENE := "res://scenes/Shop.tscn"
-const DAILY_SCENE := "res://scenes/Daily.tscn"
 
 # 난이도 카드의 설명 문구만 여기서 들고 있다. 이름("쉬움"/"보통"/...)은
 # SettingsManager.DIFFICULTY_LABELS 하나만 쓴다 — 예전엔 label을 여기에도 적어둬서
@@ -98,7 +94,7 @@ func _build_ui() -> void:
 	content.add_child(UIKit.spacer())
 	content.add_child(_build_bottom_actions())
 
-	root.add_child(UIKit.build_bottom_tab_bar(_colors, "home", _on_customize_pressed, _on_shop_pressed, Callable(), _on_daily_pressed, _on_settings_pressed))
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "home", self))
 
 	# 프로필은 화면 이동이 아니라 목업처럼 모달로 뜬다 — 항상 최상단(다른 모든
 	# 자식보다 나중에 add_child)에 있어야 탭바 위까지 덮을 수 있다.
@@ -594,13 +590,20 @@ func _on_daily_puzzle_pressed() -> void:
 	_refresh()
 	LeaderboardClient.fetch_daily()
 
+# 이 화면이 요청한 게 아닐 수도 있다 — 앱을 껐다 켜서 이어 푼 데일리를 제출할 때
+# LeaderboardClient가 토큰을 다시 받느라 같은 신호를 쏜다. 그때 이 화면이 떠 있으면
+# 예전엔 갑자기 데일리가 새로 시작됐다.
 func _on_daily_fetched(info: Dictionary) -> void:
+	if not _daily_loading:
+		return
 	_daily_loading = false
 	GameManager.begin_daily_puzzle(info)
 	AdManager.add_ad_count_for_difficulty(info["difficulty"])
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 func _on_daily_fetch_failed() -> void:
+	if not _daily_loading:
+		return
 	_daily_loading = false
 	_refresh()
 	UIKit.show_toast(_toast_layer, _colors, "오늘의 데일리 퍼즐을 불러오지 못했어요. 네트워크 상태를 확인해주세요.", 2.4)
@@ -609,24 +612,12 @@ func _on_balance_fetched(balance: int) -> void:
 	_pix_balance = balance
 	_refresh()
 
-func _on_settings_pressed() -> void:
-	get_tree().change_scene_to_file(SETTINGS_SCENE)
-
 func _on_uid_copy_pressed() -> void:
 	DisplayServer.clipboard_set(SettingsManager.uid)
 	UIKit.show_toast(_toast_layer, _colors, "UID를 복사했어요")
 
 func _on_leaderboard_pressed() -> void:
 	get_tree().change_scene_to_file(LEADERBOARD_SCENE)
-
-func _on_daily_pressed() -> void:
-	get_tree().change_scene_to_file(DAILY_SCENE)
-
-func _on_shop_pressed() -> void:
-	get_tree().change_scene_to_file(SHOP_SCENE)
-
-func _on_customize_pressed() -> void:
-	get_tree().change_scene_to_file(CUSTOMIZE_SCENE)
 
 func _on_profile_toggled() -> void:
 	_profile_open = not _profile_open

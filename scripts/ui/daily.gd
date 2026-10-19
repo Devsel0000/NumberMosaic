@@ -12,9 +12,6 @@ extends Control
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const GAME_SCENE := "res://scenes/Game.tscn"
-const CUSTOMIZE_SCENE := "res://scenes/Customize.tscn"
-const SHOP_SCENE := "res://scenes/Shop.tscn"
-const SETTINGS_SCENE := "res://scenes/Settings.tscn"
 
 # 표시용 사본. 실제 지급액은 backend/shop/src/index.js의 MONTHLY_MILESTONE_PIX가 정한다 —
 # 양쪽을 같이 고칠 것(tools/backend_check/price_parity_test.mjs가 검사한다).
@@ -89,16 +86,7 @@ func _build_shell() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	top.add_child(row)
-	var back_button := Button.new()
-	back_button.text = "←"
-	back_button.flat = true
-	back_button.focus_mode = Control.FOCUS_NONE
-	back_button.add_theme_color_override("font_color", _colors.text_primary)
-	back_button.add_theme_color_override("font_hover_color", _colors.accent)
-	back_button.add_theme_font_size_override("font_size", 20)
-	UIKit.pin_default_font(back_button)
-	back_button.pressed.connect(_on_back_pressed)
-	row.add_child(back_button)
+	row.add_child(UIKit.build_back_button(_colors, _on_back_pressed))
 	row.add_child(UIKit.styled_label("데일리 퍼즐", _colors.text_primary, 20))
 
 	var scroll := ScrollContainer.new()
@@ -118,7 +106,7 @@ func _build_shell() -> void:
 	_content_slot.add_theme_constant_override("separation", 16)
 	margin.add_child(_content_slot)
 
-	root.add_child(UIKit.build_bottom_tab_bar(_colors, "daily", _on_customize_pressed, _on_shop_pressed, _on_back_pressed, Callable(), _on_settings_pressed))
+	root.add_child(UIKit.build_bottom_tab_bar(_colors, "daily", self))
 
 func _refresh_dynamic() -> void:
 	UIKit.clear_children(_content_slot)
@@ -306,28 +294,26 @@ func _on_challenge_pressed() -> void:
 	_refresh_dynamic()
 	LeaderboardClient.fetch_daily()
 
+# 이 화면이 요청한 게 아닐 수도 있다 — 앱을 껐다 켜서 이어 푼 데일리를 제출할 때
+# LeaderboardClient가 토큰을 다시 받느라 같은 신호를 쏜다. 그때 이 화면이 떠 있으면
+# 예전엔 갑자기 데일리가 새로 시작됐다.
 func _on_daily_fetched(info: Dictionary) -> void:
+	if not _daily_loading:
+		return
 	_daily_loading = false
 	GameManager.begin_daily_puzzle(info)
 	AdManager.add_ad_count_for_difficulty(info["difficulty"])
 	get_tree().change_scene_to_file(GAME_SCENE)
 
 func _on_daily_fetch_failed() -> void:
+	if not _daily_loading:
+		return
 	_daily_loading = false
 	_refresh_dynamic()
 	UIKit.show_toast(_toast_layer, _colors, "오늘의 데일리 퍼즐을 불러오지 못했어요. 네트워크 상태를 확인해주세요.", 2.4)
 
 func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
-
-func _on_customize_pressed() -> void:
-	get_tree().change_scene_to_file(CUSTOMIZE_SCENE)
-
-func _on_shop_pressed() -> void:
-	get_tree().change_scene_to_file(SHOP_SCENE)
-
-func _on_settings_pressed() -> void:
-	get_tree().change_scene_to_file(SETTINGS_SCENE)
 
 # 안드로이드 하드웨어 뒤로가기(quit_on_go_back이 꺼져 있어 화면마다 받는다).
 func _notification(what: int) -> void:

@@ -73,14 +73,11 @@ func fetch_daily(date_str: String = "") -> void:
 
 func _on_daily_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray, request: HTTPRequest) -> void:
 	request.queue_free()
-	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+	var parsed: Variant = _parse_ok(result, response_code, body)
+	if parsed == null:
 		daily_fetch_failed.emit()
 		return
-	var parser := JSON.new()
-	if parser.parse(body.get_string_from_utf8()) != OK or typeof(parser.data) != TYPE_DICTIONARY:
-		daily_fetch_failed.emit()
-		return
-	var data: Dictionary = parser.data
+	var data: Dictionary = parsed
 	for key: String in ["date", "difficulty", "grid_size", "clue_reveal_ratio", "seed"]:
 		if not data.has(key):
 			daily_fetch_failed.emit()
@@ -345,15 +342,11 @@ func _invalidate_scores_cache(date_str: String) -> void:
 
 func _on_submit_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray, request: HTTPRequest) -> void:
 	request.queue_free()
-	var success := result == HTTPRequest.RESULT_SUCCESS and response_code == 200
-	if not success:
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
 		submit_finished.emit(false, false)
 		return
-	var parser := JSON.new()
-	var already_submitted := false
-	if parser.parse(body.get_string_from_utf8()) == OK and typeof(parser.data) == TYPE_DICTIONARY:
-		already_submitted = bool(parser.data.get("already_submitted", false))
-	submit_finished.emit(true, already_submitted)
+	var data: Variant = _parse_ok(result, response_code, body)
+	submit_finished.emit(true, data != null and bool((data as Dictionary).get("already_submitted", false)))
 
 func _on_fetch_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray, request: HTTPRequest) -> void:
 	request.queue_free()

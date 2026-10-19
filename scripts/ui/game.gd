@@ -4,13 +4,12 @@ extends Control
 # docs/design/Game.dc.html 목업 기준 + 아래는 목업에 없어서 이번에 새로 추가한 것:
 #   - 격자 확대/축소: 두 손가락 핀치(모바일) / Ctrl+휠·트랙패드 확대제스처(데스크톱,
 #     여기서는 Godot 에디터로 직접 렌더링을 못 봐서 데스크톱에서도 테스트 가능하게).
-#   - "한 칸 공개"/"틀린 곳 확인" 힌트 트레이는 목업처럼 미구현 placeholder로 둠.
+#   - 힌트 트레이(한 칸 보기 / 단서 하나 보기 / 단서 추가 — 픽으로 산다).
 #
 # "완료확인" 버튼(목업엔 있었음)은 제거했다: 이미 매 수마다 자동으로 정답 여부를
 # 확인하므로(GameManager.set_cell_state) 새 정보를 주지 않았고, 메모만 해둔
 # 칸까지 "안 채움"으로 세어서 메모를 많이 쓸수록 오히려 낮은 숫자가 나와
-# 혼란스러웠다. 자리는 나중에 "한 칸 공개"/"틀린 곳 확인" 힌트가 실제로
-# 구현되면 그쪽에 쓴다.
+# 혼란스러웠다.
 
 const GAME_OVER_SCENE := "res://scenes/GameOver.tscn"
 const PUZZLE_COMPLETE_SCENE := "res://scenes/PuzzleComplete.tscn"
@@ -334,7 +333,8 @@ func _on_viewport_resized() -> void:
 # ---------- 두 손가락 핀치 / Ctrl+휠 / 트랙패드 확대 제스처로 격자 확대·축소 ----------
 
 func _input(event: InputEvent) -> void:
-	if _finished:
+	# 로딩 중엔 grid_container가 아직 없다 — 그때 두 손가락으로 만지면 position을 읽다 크래시했다.
+	if _finished or grid_container == null:
 		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
@@ -445,16 +445,7 @@ func _build_top_bar() -> MarginContainer:
 	left_group.alignment = BoxContainer.ALIGNMENT_BEGIN
 	row.add_child(left_group)
 
-	var back_button := Button.new()
-	back_button.text = "←"
-	back_button.flat = true
-	back_button.focus_mode = Control.FOCUS_NONE
-	back_button.add_theme_color_override("font_color", _colors.text_primary)
-	back_button.add_theme_color_override("font_hover_color", _colors.accent)
-	back_button.add_theme_font_size_override("font_size", 20)
-	UIKit.pin_default_font(back_button)
-	back_button.pressed.connect(_on_back_pressed)
-	left_group.add_child(back_button)
+	left_group.add_child(UIKit.build_back_button(_colors, _on_back_pressed))
 
 	var difficulty_pill := PanelContainer.new()
 	difficulty_pill.add_theme_stylebox_override("panel", UIKit.panel_style(_colors.bg_surface, 999))
@@ -591,11 +582,7 @@ func _style_hint_button(button: Button, hint_id: String) -> void:
 	# 잔액을 아직 못 받아왔으면(-1) 일단 누를 수 있게 둔다 — 서버가 최종 판정을
 	# 하므로 여기서 막는 건 "쓸데없이 눌러서 실패 응답 받는 것"을 미리 막아주는
 	# 정도의 배려일 뿐, 이게 없다고 잔액을 조작할 수 있는 건 아니다.
-	var price: int = 0
-	for hint in CustomizePresets.HINTS:
-		if hint["id"] == hint_id:
-			price = hint["price"]
-			break
+	var price := int(CustomizePresets.find(CustomizePresets.HINTS, hint_id)["price"])
 	var affordable: bool = _pix_balance < 0 or _pix_balance >= price
 	button.button_pressed = active
 	button.disabled = _hint_target != Vector2i(-1, -1) or (not affordable and not active)
@@ -1150,6 +1137,10 @@ func _on_back_pressed() -> void:
 	get_tree().change_scene_to_file(MAIN_SCENE)
 
 func _on_puzzle_completed(_elapsed_seconds: float) -> void:
+	# "단서 하나 보기"는 칸 9개를 차례로 확정해서, 중간에 판이 풀리면 남은 칸마다 완료 신호가
+	# 또 온다. 막지 않으면 기록·점수 제출·보상 청구가 여러 번 나갔다.
+	if _finished:
+		return
 	SfxManager.play_complete()
 	_finished = true
 	set_process(false)
@@ -1165,6 +1156,8 @@ func _on_puzzle_completed(_elapsed_seconds: float) -> void:
 	get_tree().change_scene_to_file(PUZZLE_COMPLETE_SCENE)
 
 func _on_game_over(_mistake_count: int) -> void:
+	if _finished:
+		return
 	_finished = true
 	set_process(false)
 	SaveManager.clear_saved_game()
